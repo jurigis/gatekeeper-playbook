@@ -1,0 +1,123 @@
+# 08 – Tooling by stack [new]
+
+Which tool covers which gate, with which command, and which command turns it into a number for the ratchet.
+Stacks: [Node / TypeScript](tooling/node-typescript.md), [Python](tooling/python.md),
+[Java / Kotlin](tooling/java-kotlin.md), [Go](tooling/go.md), plus the stack-independent
+[secret scan](tooling/secret-scan.md).
+
+The tools are **suggestions, not obligations**. The obligation is the gate ([03](03-engineering-standards.md)): a rule
+without a verification path counts as not introduced. Swap a tool when a project has a reason; keep the interface:
+a gate is a shell command whose exit code decides, a metric is a shell command whose last number on the last output
+line is the value ([`templates/scripts/check.py`](../templates/scripts/check.py),
+[`templates/scripts/ratchet.py`](../templates/scripts/ratchet.py)).
+
+## How to use
+
+1. Pick the stack file. Copy the `STEPS` block into `scripts/check.py` and the `METRICS` block into
+   `scripts/ratchet.py`; delete what does not apply.
+2. Install the tools at the pinned versions (or in the Docker image shown in the stack file) and copy the config snippets
+   (import rules, lint rules, thresholds). Snippets are starting points; thresholds come from
+   [03](03-engineering-standards.md) and are changed per project by ADR.
+3. Run `ratchet.py init` on the current tree, commit the baseline ([05](05-existing-project.md), phase B), then call
+   `check.py` from CI ([`templates/ci/github-actions-check.yml`](../templates/ci/github-actions-check.yml)).
+4. Gates you cannot wire up yet stay in `STEPS` with `"skip": "<reason>"`, so they show up as SKIPPED.
+   Any skipped gate makes the run INCOMPLETE (exit 1); remove gates that do not apply from `STEPS`.
+
+## Overview: gate to tool
+
+| Gate | Node / TypeScript | Python | Java / Kotlin (Gradle; Maven for Java [new]) | Go |
+|---|---|---|---|---|
+| Format | prettier | ruff format | Spotless (ktlint, google-java-format) | gofmt / goimports |
+| Lint | eslint + typescript-eslint | ruff | detekt, Checkstyle, PMD | go vet, golangci-lint |
+| Types / compile | tsc `--noEmit` | mypy | kotlinc / javac, warnings as errors | go build |
+| Tests + coverage | vitest | pytest + coverage | JUnit 5 + JaCoCo | go test `-cover` |
+| Import boundaries, cycles | dependency-cruiser | import-linter | ArchUnit (JUnit test) | depguard (golangci-lint); the compiler rejects cycles |
+| Complexity, size | eslint core rules | ruff C901 (alt. radon/xenon) | detekt, PMD | gocyclo |
+| Duplicates | jscpd | pylint R0801 or jscpd | jscpd | dupl (golangci-lint) |
+| Unused code | knip | vulture | rules inside detekt / PMD | unused (golangci-lint), staticcheck |
+| Dependency audit | npm audit | pip-audit | osv-scanner or Trivy on the lockfile (Maven: osv-scanner on a CycloneDX SBOM) | govulncheck |
+| Licence check (optional) | license-checker-rseidelsohn | pip-licenses | not executed | go-licenses |
+| Build / size budget | esbuild bundle KB | not applicable | jar KB | binary KB |
+| Secret scan | gitleaks | gitleaks | gitleaks | gitleaks |
+
+## Rules for every stack
+
+These came out of the verification (see the gotchas in each stack file for the details).
+
+1. **A metric prints exactly one number, and you check it on a clean tree.** Many tools print a success sentence instead
+   of a count (`ruff check`: "All checks passed!", `mypy`: "Success: ... 7 source files"). The last number would be wrong.
+   Extract from a JSON report or count lines with `grep -c`, and confirm the clean tree prints `0`.
+2. **Fail closed.** A crashed or misconfigured tool must make the measurement fail, never read as 0. Accept only the
+   exit codes the tool documents (e.g. golangci-lint: 1 = issues, 7 = load error that still prints "0 issues";
+   dependency-cruiser exits with the number of violations; `npm audit` exits 1 with valid JSON). Where shell pipes would
+   hide an exit code, use a small helper script (Node stack: `scripts/metric.mjs`).
+3. **Shell.** The gate and metric commands are POSIX shell. `check.py` and `ratchet.py` run every command through
+   `scripts/gate_shell.py`: `/bin/sh` on Linux and macOS, the `sh.exe` of Git for Windows on Windows (override with the env
+   var `GATE_SHELL`; `GATE_SHELL=cmd` forces `cmd.exe` for projects with cmd-compatible commands). Without any POSIX shell on
+   Windows the scripts warn and fall back to `cmd.exe`, where POSIX commands fail. Write portable POSIX: no GNU-only flags
+   (`stat -c`, `sed -r`, `grep -P`, `date -d`), because macOS ships BSD tools. Docker bind-mount paths differ per OS (see below).
+4. **Pin exact versions** of tools, toolchain and image, and write them next to the baseline. Counts move when the toolchain
+   changes (govulncheck counts standard-library findings per Go version; jar and binary sizes change per compiler).
+   Re-freeze the baseline in the same commit as the upgrade.
+5. **Network-dependent gates** (dependency audits, vulnerability databases) can turn red without a code change. That is
+   intended. Offline they must fail the measurement, not pass.
+6. **Do not count twice.** A combined lint total also contains complexity, duplicate and unused findings. Keep either the
+   total or the dedicated metrics, or subtract.
+7. **Order in `STEPS`:** cheap first, compile before lint, the ratchet after the tools whose numbers it reads, audits last.
+8. **Planted-problem check.** When you wire a gate, plant one violation, see it fail, remove it. A gate that never failed
+   is not known to work.
+9. **[new] Plant on a dirty tree, and run twice.** Gate fixtures must also run on a tree that holds the leftovers of a
+   previous full run (build directories, compiled classes, test reports, coverage data, tool caches), and each fixture
+   runs the gate twice in a row with the same output directory. A gate verified only on a fresh tree is not verified.
+   Reason: incremental builds and caches produce false greens. Seen with Maven: the lint gate compiled a planted warning
+   without `-Werror`, then the compile gate found the classes up to date and passed; after the only test was deleted, old
+   test reports and coverage data were still there and the test gate passed. Both had passed a first fixture round on fresh
+   copies. Typical fix: each gate builds in its own, freshly deleted directory (Maven: [java-kotlin, section 5](tooling/java-kotlin.md#5-maven-java-new)).
+   *Verification method:* copy the project per planted problem **including** the output of a previous full gate run, run
+   `check.py --only <gate> --out-dir <same dir>` twice; both runs must be red, and the copy without a planted problem (same leftovers) green both times. Record
+   it as "verified (planted problems, also with a dirty build directory and twice in a row)".
+10. **[new] A gate fails when it checked nothing.** 0 tests run, 0 files analysed, 0 commits scanned, an empty or unread
+    SBOM, a coverage check without coverage data, an architecture rule that matched no classes: each of these is red, never
+    green. Many tools pass in these cases by default (or skip silently). Make the tool fail (Surefire `failIfNoTests`,
+    ArchUnit's default `failOnEmptyShould`) or check the count in a wrapper (files in the jscpd report, `N commits scanned`
+    in gitleaks, `found N packages` in osv-scanner, the coverage data file exists). `check.py` already applies this to
+    itself: an empty `STEPS` list or a run where every selected step was skipped fails.
+    *Verification method:* one planted fixture per "nothing" case (delete all tests, leave only files below the duplicate
+    tool's minimum size, mount a repository the scanner cannot read, drop the coverage agent); each must be red.
+
+## Docker as the execution environment
+
+A pinned image per stack gives every agent and every machine the same tool versions ([03](03-engineering-standards.md),
+reproducible environment). Each stack file shows a Dockerfile or `docker run` pattern. Common points:
+
+- Git Bash on Windows: set `MSYS_NO_PATHCONV=1` and mount with `-v "$(pwd -W):/work"`; Linux and macOS use `-v "$PWD:/work"`.
+- Keep dependency and build caches in named volumes (`node_modules`, Gradle, Go module cache) so runs are fast and Linux
+  binaries never land in a Windows tree. Two Gradle containers must not share one cache volume.
+- Parallel agents get their own output directory (`check.py --out-dir`).
+- CI installs the stack natively; it calls the same `check.py` ([`templates/ci/`](../templates/ci/github-actions-check.yml)).
+
+## Verification record
+
+Verified on 2026-11-21 in Docker 29.6.1 (Linux containers, Git Bash on Windows as the host). Per stack, a small sample
+project with planted problems was built; every gate was run on the clean tree and on one copy per planted problem, every
+metric through `ratchet.py` (init, ok, worse, better, tighten, failed measurement) and the gates through `check.py`.
+Images and main tools: `node:24` (Node 24.22.3), `python:3.12-slim` (Python 3.12.14), `gradle:8.14-jdk21` (Gradle 8.14.8,
+JDK 21.0.13.1), `golang:1.26` (Go 1.26.9); exact tool versions are listed in each stack file. The sample projects are not
+part of the playbook.
+
+The scripts themselves (`check.py`, `ratchet.py`, `gate_shell.py`) were tested on native Windows 11 (PowerShell, Windows
+Python 3.12.10, Git for Windows `sh.exe`) and on Linux (`python:3.12-slim`) with the same test driver: POSIX syntax (pipes,
+`$(...)`, `/dev/null`, env var), ratchet init / ok / worse / tighten / failed measurement, LF-only baseline file, partial
+runs, timeout handling, a bad `GATE_SHELL`, and on Windows the `GATE_SHELL=cmd` override and the fallback warning. All
+passed. One difference: after a timeout, `sleep` processes started by Git's `sh` survived on Windows (best effort
+`taskkill /T`), on Linux none survived. The gate returns and reports the timeout in both cases. macOS and Python 3.8 to 3.11
+were not tested.
+
+**[new]** Maven (Java) was verified later, on 2026-11-21, in a real project instead of a sample project: image
+`maven:3.9.16-eclipse-temurin-21` (JDK 21.0.12.1), every planted problem on a dirty tree and twice in a row (rule 9); details
+and the not-executed parts in [java-kotlin, section 5](tooling/java-kotlin.md#5-maven-java-new).
+
+**Not verified** (labelled "not executed" in the stack files): OWASP dependency-check (NVD download did not finish), JVM
+licence check, Kotlin on Maven, Maven ratchet metrics, the Linux/macOS branch of the Maven Docker helper, pyright, golangci-lint v1 syntax, go-arch-lint, Kotlin duplicate detection, a second version of any
+runtime, macOS, a run inside GitHub Actions, and any real, large project. Treat every row as **[new]** until a real project
+has used it for a milestone ([07](07-status-and-gaps.md)).

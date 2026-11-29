@@ -1,0 +1,135 @@
+# 11 - Upgrade an adopted project [new]
+
+Use this workflow when a project has already copied playbook templates. Claude Code, Codex and a
+shell use the same assessment. Updating a plugin or replacing a skill bundle supplies newer
+playbook resources. Upgrade the project's files as a separate, reviewed change.
+
+## Record adoption
+
+Commit `docs/playbook-adoption.json` with the adopted files. Create one entry for each copied template
+you intend to track. Use a path relative to the project root, the source path under `templates/`,
+the full upstream commit ID and the SHA-256 of the **upstream template** at that commit. Use forward
+slashes in paths. Hash bytes after converting CRLF to LF. This keeps Windows checkouts comparable.
+A customized file still records its upstream base. The project rules link to this manifest as the
+source for template provenance. Record the decisions behind deliberate deviations in
+`docs/decisions.md`.
+
+If adopting from an installed bundle, verify that the files you copied came from the selected
+upstream snapshot. A plugin version is a hint. When the exact source cannot be verified, record
+the follow-up in the handover and leave the affected entries open. For an installed plugin,
+`~/.claude/plugins/installed_plugins.json` records `gitCommitSha` for each installed version: use it as
+base evidence, and confirm it by hashing the copied files against that commit. Omit the provenance row in the
+project rules until the manifest exists.
+
+Here is an example for a project that copied `gate_shell.py` from commit `BASE_REF`. Use the entries
+reported for your project before committing the manifest.
+
+```json
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "scripts/gate_shell.py",
+      "template": "templates/scripts/gate_shell.py",
+      "base_commit": "<full commit ID of BASE_REF>",
+      "base_sha256": "<SHA-256 of templates/scripts/gate_shell.py at BASE_REF, LF line endings>"
+    }
+  ]
+}
+```
+
+## Assess before editing
+
+1. Review the project rules, handover, Git status and current gate configuration. Use an initialized
+   project Git repository and choose an upstream commit or tag. Use a local Git checkout of the
+   playbook with the base and target commits available.
+   An installed plugin or exported skill can supply the helper but may have no upstream history.
+   The helper runs with Python 3.12+ and Git. It uses the target's committed templates and the
+   project's working files, including local edits. It writes any merge inputs to temporary files.
+2. From the project root, run the following command with the actual helper and checkout paths,
+   and replace `TARGET_REF` with the chosen commit or tag.
+   For Claude or Codex, ask `gate-run` to assess a playbook upgrade and provide the target.
+
+   ```sh
+   python -B /path/to/scripts/playbook_upgrade.py --upstream /path/to/playbook-checkout --target TARGET_REF
+   ```
+
+   An unchanged copy with upstream changes gets a replacement preview. An adapted copy gets a
+   three-way preview using its base, working file and target. Inspect clean merges as well as
+   conflicts. Missing files, linked paths and known template splits need manual review. Read each disposition
+   and check for new or relocated templates by reviewing the changelog and the upstream diff under
+   `templates/`. The report covers tracked paths. Exit 0 means the assessment completed, including
+   when the report contains conflicts or open items. Exit 1 means an input or tool prevented it.
+3. Present the proposed diff and outstanding decisions before editing. In particular, moving rules
+   from an older `CLAUDE.md` into `PROJECT_RULES.md`, and moving role criteria to `docs/roles/`,
+   requires checking both target templates and the project's instructions. Confirm whether any new
+   template applies. Compare the project's agent definitions with `docs/team.md` and classify
+   agents added since adoption, and roles the target newly requires or renames, as in the
+   [role inventory](05-existing-project.md#inventory-existing-agents-and-roles-new) [new]. Without
+   a `docs/team.md`, run the full inventory. Recorded role choices stay unless the owner changes them.
+   `templates/CLAUDE.md` imports `@PROJECT_RULES.md` and `@docs/lessons.md` so the hard rules
+   load without the model choosing to read them; never import `docs/handover.md`. Respect existing workflow choices, including OpenSpec opt-out or an active
+   OpenSpec setup. The language gate under the playbook's `scripts/` is a maintainer check.
+
+## Recover a legacy base
+
+A base must be a commit in the checkout passed as `--upstream`. Use commit hints in old project
+instructions or script headers and verify the source paths in that revision. An exact hash match establishes equivalent template contents. Multiple commits may
+contain those contents, and different project files may have different bases. If a base is unclear,
+search with the project working file and its earliest visible Git addition at the same path.
+In the following examples, replace `TARGET_REF` with the upgrade target and `BASE_REF` with the confirmed base.
+
+```sh
+python -B /path/to/scripts/playbook_upgrade.py --upstream /path/to/playbook-checkout --target TARGET_REF --find-base scripts/check.py templates/scripts/check.py
+```
+
+This checks the target and snapshots where the template path changed in its history. A rename,
+shallow history or a copy adapted before its first commit may leave no match. Consult earlier paths
+and commits manually. Treat approximate matches or ambiguous provenance as proposal / open. Ask
+the project owner to confirm the base. With no established base, compare manually and leave that
+file's provenance unresolved.
+
+After confirming a base, supply a repeatable `--entry PROJECT_PATH TEMPLATE_PATH BASE_REF` option
+for each path without a manifest entry. It emits a confirmed base record and the usual comparison.
+Pass the same ref as the target and base for newly adopted files to get their initial records.
+
+```sh
+python -B /path/to/scripts/playbook_upgrade.py --upstream /path/to/playbook-checkout --target TARGET_REF --entry scripts/check.py templates/scripts/check.py BASE_REF
+```
+
+## Apply and verify after approval
+
+Recheck the preview if the affected project files changed during review. Apply the selected changes
+and resolve conflicts in the project. Keep local gate commands, ratchet
+metrics and baseline values, role choices, and project documentation consistent with recorded
+decisions. Check for unreplaced template placeholders. Record accepted files using their reported
+target entries, retaining earlier entries for deferred files. For a split, record each newly
+tracked destination against its confirmed target template. An accepted adaptation can still differ
+from the upstream template.
+
+When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
+document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
+Starting at the current size for a smaller document leaves no room for the next ADR or handover line.
+Record one decision that budgets only go down; the numbers live in `check_docs.py` only.
+Keep `check_docs.py` unchanged outside its CONFIGURE block so later upgrades merge cleanly. Its size (over the
+400-line / 60-line thresholds in the project rules) is a known property of the template; do not refactor the
+adopted copy. Add `openspec/changes/archive/**` to `ARCHIVE_GLOBS` if `openspec/` is in `DOC_GLOBS`.
+Sub-letter references such as `D11e` are not validated; cite `D11`.
+Add the roadmap's `**Status:**` line per milestone only where a status is documented; do not invent statuses.
+Check that the ADR heading format and status words match `ADR_HEADING_PATTERN` / `ADR_STATUS_LABEL` / `ADR_STATUS_WORDS`
+(an empty label reads "(<date>, <status>)"), otherwise adapt them,
+and fix binding files that cite superseded or rejected decisions without their replacement. Lower budgets at each consolidation.
+
+Run the full project gate locally, including the documentation and OpenSpec checks where wired.
+Verify failure paths for any changed gate behavior. Follow the normal
+[review and handover workflow](02-working-method.md). Review the upgrade diff, then run the
+assessment again against the same target to verify which items remain. Commit the accepted file
+changes and their manifest records together after the project's review and approval gates.
+
+## Manual fallback
+
+Use the same workflow without the helper. Get the base and target template with
+`git show COMMIT:templates/PATH` from the upstream checkout. Compare those with the project file
+using a diff or three-way merge tool. Check the upstream template diff for additions and splits.
+Keep temporary inputs outside the project. Record confirmed bases, decisions and gate results as
+above.

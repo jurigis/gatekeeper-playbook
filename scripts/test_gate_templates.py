@@ -1,0 +1,406 @@
+"""Regression tests for the executable gate templates (standard library only).
+
+Run from the repository root: python -B scripts/test_gate_templates.py
+"""
+import contextlib
+import importlib.util
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+TEMPLATES = Path(__file__).resolve().parents[1] / "templates" / "scripts"
+
+
+def load_template(name):
+    spec = importlib.util.spec_from_file_location(name, TEMPLATES / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    with patch.object(sys, "path", [str(TEMPLATES)] + sys.path):
+        spec.loader.exec_module(module)
+    return module
+
+
+check = load_template("check")
+check_openspec = load_template("check_openspec")
+ratchet = load_template("ratchet")
+
+
+class OpenSpecGateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "openspec").mkdir()
+        self.tools = Path("tooling/openspec")
+        self.cli = self.root / self.tools / "node_modules/@fission-ai/openspec/bin/openspec.js"
+        self.cli.parent.mkdir(parents=True)
+        self.cli.touch()
+
+    def test_locked_cli_runs_from_project_root(self):
+        completed = subprocess.CompletedProcess([], 0, '{"items":[{"valid":true}]}')
+        with patch.object(check_openspec.subprocess, "run", return_value=completed) as runner:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_openspec.check(self.root, self.tools), 0)
+        self.assertEqual(runner.call_args.args[0], [
+            "node", str(self.cli), "validate", "--all", "--strict", "--no-interactive", "--json",
+        ])
+        self.assertEqual(runner.call_args.kwargs["cwd"], self.root)
+
+    def test_empty_report_and_validator_failure_fail_gate(self):
+        cases = [
+            (0, '{"items":[]}'), (0, '{}'), (0, '{"items":[null]}'),
+            (0, '{"items":[{"valid":false}]}'), (1, '{"items":[{"valid":true}]}'),
+        ]
+        for exit_code, report in cases:
+            with self.subTest(exit_code=exit_code, report=report):
+                result = subprocess.CompletedProcess([], exit_code, report)
+                with patch.object(check_openspec.subprocess, "run", return_value=result):
+                    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(check_openspec.check(self.root, self.tools), 1)
+
+    def test_missing_local_cli_does_not_fall_back_to_global_install(self):
+        self.cli.unlink()
+        with patch.object(check_openspec.subprocess, "run") as runner:
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(check_openspec.check(self.root, self.tools), 1)
+        runner.assert_not_called()
+
+
+class RatchetTests(unittest.TestCase):
+    def test_failed_measurement_with_numeric_output_is_rejected(self):
+        with patch.object(ratchet.gate_shell, "run", return_value=(1, "0\n", "failed")):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    ratchet.measure({"name": "errors", "command": "measure"})
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_successful_measurement_is_accepted(self):
+        with patch.object(ratchet.gate_shell, "run", return_value=(0, "errors: 3\n", "")):
+            self.assertEqual(ratchet.measure({"name": "errors", "command": "measure"}), 3)
+
+    def test_empty_measurement_is_rejected(self):
+        with patch.object(ratchet.gate_shell, "run", return_value=(0, "", "")):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    ratchet.measure({"name": "errors", "command": "measure"})
+        self.assertEqual(raised.exception.code, 2)
+
+
+class GateTests(unittest.TestCase):
+    def run_gate(self, steps, arguments=(), result=(0, "", "")):
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            argv = ["check.py", "--out-dir", directory] + list(arguments)
+            with patch.object(check, "STEPS", steps), patch.object(sys, "argv", argv):
+                with patch.object(check.gate_shell, "describe", return_value="test shell"):
+                    with patch.object(check.gate_shell, "run", return_value=result) as runner:
+                        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                            code = 0
+                            try:
+                                check.main()
+                            except SystemExit as error:
+                                code = error.code
+                        return code, output.getvalue(), runner.call_count
+
+    def test_all_skipped_is_incomplete(self):
+        code, output, calls = self.run_gate([
+            {"name": "test", "command": "test", "skip": "not configured"},
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn("INCOMPLETE", output)
+        self.assertNotIn("all gates passed", output)
+        self.assertEqual(calls, 0)
+
+    def test_mixed_passed_and_skipped_is_incomplete(self):
+        code, output, calls = self.run_gate([
+            {"name": "lint", "command": "lint"},
+            {"name": "test", "command": "test", "skip": "not configured"},
+        ])
+        self.assertEqual(code, 1)
+        self.assertIn("INCOMPLETE", output)
+        self.assertNotIn("all gates passed", output)
+        self.assertEqual(calls, 1)
+
+    def test_full_success_is_green(self):
+        code, output, calls = self.run_gate([{"name": "test", "command": "test"}])
+        self.assertEqual(code, 0)
+        self.assertIn("all gates passed", output)
+        self.assertEqual(calls, 1)
+
+    def test_selected_success_is_labelled_partial(self):
+        code, output, calls = self.run_gate([
+            {"name": "lint", "command": "lint"}, {"name": "test", "command": "test"},
+        ], ["--only", "lint"])
+        self.assertEqual(code, 0)
+        self.assertIn("partial run", output)
+        self.assertNotIn("all gates passed", output)
+        self.assertEqual(calls, 1)
+
+    def test_failed_gate_is_red(self):
+        code, output, _ = self.run_gate([
+            {"name": "test", "command": "test"},
+        ], result=(1, "", ""))
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED", output)
+        self.assertNotIn("all gates passed", output)
+
+
+class DocsGateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.write("docs/lessons.md", "# Lessons\n")
+        self.write("docs/backlog.md", "# Backlog\n")
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+
+    def run_docs(self, replacements=()):
+        script = TEMPLATES / "check_docs.py"
+        if replacements:
+            source = script.read_text(encoding="utf-8")
+            for old, new in replacements:
+                self.assertIn(old, source)
+                source = source.replace(old, new, 1)
+            script = self.root / "check_docs.py"
+            script.write_text(source, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-B", str(script), "--today", "2026-01-01"],
+            cwd=self.root, capture_output=True, text=True, check=False,
+        )
+        return result.returncode, result.stdout + result.stderr
+
+    def decisions(self, *headings):
+        self.write("docs/decisions.md", "# Decisions\n\n## Log\n\n" + "".join(h + "\nDecision: x\n\n" for h in headings))
+
+    def assert_finding(self, fragment):
+        code, output = self.run_docs()
+        self.assertEqual(code, 1, output)
+        self.assertIn(fragment, output)
+
+    def test_clean_minimal_project_passes(self):
+        self.decisions("## D1: Use briefs   (2026-01-01, status: accepted)",
+                       "## D2: Use tests   (2026-01-02, status: proposal)")
+        self.write("PROJECT_RULES.md", "# Rules\n\nFollow D1. The open proposal D2 is not binding yet.\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.assertIn("check_docs: ok", output)
+        self.assertNotIn("warning:", output)
+
+    def test_budget_over_fails(self):
+        self.write("docs/handover.md", "x" * 8001)
+        self.assert_finding("docs/handover.md: 8001 bytes, budget is 8000; run a consolidation")
+
+    def test_budget_at_warning_level_passes_with_warning(self):
+        self.write("docs/handover.md", "x" * 6800)
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.assertIn("warning: docs/handover.md: 6800 bytes, 85% of budget 8000; plan a consolidation", output)
+
+    def test_missing_budget_file_is_skipped(self):
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("handover", output)
+
+    def test_invalid_budget_configuration_is_error(self):
+        for old, new in (("BUDGET_WARN_RATIO = 0.85", "BUDGET_WARN_RATIO = 1.5"),
+                         ('"docs/handover.md": 8000', '"docs/handover.md": 0')):
+            with self.subTest(new=new):
+                code, output = self.run_docs([(old, new)])
+                self.assertEqual(code, 2, output)
+
+    def test_archive_skips_links_but_not_placeholders(self):
+        broken = "# Old\n\nSee [gone](removed.md) and `src/removed.py`.\n"
+        for path in ("docs/archive/2025/q1/notes.md", "docs/handover-archive.md", "docs/plans/next/brief.md",
+                     "openspec/changes/archive/2026-01-01-add-x/proposal.md"):
+            self.write(path, broken)
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.write("docs/archive/2025/left.md", "# Left\n\n{{NAME}}\n")
+        self.assert_finding("docs/archive/2025/left.md:3: leftover placeholder")
+
+    def test_same_broken_link_outside_archive_fails(self):
+        self.write("docs/notes.md", "# Notes\n\nSee [gone](removed.md).\n")
+        self.assert_finding("docs/notes.md:3: broken link: removed.md")
+
+    def test_glob_match_spans_nested_directories(self):
+        docs = load_template("check_docs")
+        self.assertTrue(docs.glob_match("docs/archive/a/b/c.md", "docs/archive/**"))
+        self.assertTrue(docs.glob_match("docs/archive/c.md", "docs/archive/**"))
+        self.assertFalse(docs.glob_match("docs/archived.md", "docs/archive/**"))
+        self.assertFalse(docs.glob_match("docs/a/b.md", "docs/*.md"))
+        self.assertTrue(docs.glob_match("docs/a/b.md", "docs/**/*.md"))
+        self.assertTrue(docs.glob_match("docs/b.md", "docs/**/*.md"))
+
+    def test_duplicate_number_across_log_and_archive_fails(self):
+        self.decisions("## D2: New   (2026-01-02, status: accepted)")
+        self.write("docs/archive/decisions.md", "# Archive\n\n## D2: Old   (2025-01-01, status: accepted)\n")
+        self.assert_finding("docs/archive/decisions.md:3: duplicate decision D2 (first at docs/decisions.md:5)")
+
+    def test_descending_numbers_fail(self):
+        self.decisions("## D2: B   (2026-01-02, status: accepted)", "## D1: A   (2026-01-01, status: accepted)")
+        self.assert_finding("D1 follows D2; numbers must ascend")
+
+    def test_missing_and_invalid_status_fail(self):
+        self.decisions("## D1: A   (2026-01-01)", "## D2: B   (2026-01-02, status: draft)",
+                       "## D3: C   (2026-01-03, status: accepted; amended by D1)")
+        code, output = self.run_docs()
+        self.assertEqual(code, 1, output)
+        self.assertIn('D1 has no "status: ..."', output)
+        self.assertIn("D2 has invalid status 'draft'", output)
+        self.assertNotIn("D3 has", output)
+
+    def test_superseded_by_missing_decision_fails(self):
+        self.decisions("## D1: A   (2026-01-01, status: superseded by D7)")
+        self.assert_finding("D1 is superseded by D7, which does not exist")
+
+    def test_superseded_by_archived_decision_passes(self):
+        self.write("docs/archive/decisions.md", "# Archive\n\n## D1: Old   (2025-01-01, status: accepted)\n")
+        self.decisions("## D2: A   (2026-01-01, status: Superseded by D1)")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_unknown_reference_fails_but_code_and_links_are_ignored(self):
+        self.decisions("## D1: A   (2026-01-01, status: accepted)")
+        self.write("docs/roadmap.md", "# Roadmap\n\n`D9` and [x](https://example.invalid/D9)\n\n"
+                   "See D4, D3.js, D5-style, D6_x, D17a and D1-D1.\n")
+        self.write("docs/notes.md", "# Notes\n\nTelekom D8 and appendix D7 are not decisions.\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 1, output)
+        self.assertIn("docs/roadmap.md:5: unknown decision D4", output)
+        self.assertEqual(output.count("unknown decision"), 1, output)
+
+    def test_reference_pattern_skips_library_names(self):
+        docs = load_template("check_docs")
+        self.assertEqual(docs.decision_refs("D3.js, D3-style, D3_x, D3a, `D4`, [a](x/D5) D1-D15, D2."), [1, 15, 2])
+
+    def test_proposal_cited_in_rule_file_fails_unless_marked(self):
+        self.decisions("## D1: A   (2026-01-01, status: proposal)")
+        self.write("PROJECT_RULES.md", "# Rules\n\nAlways apply D1.\n")
+        self.assert_finding("PROJECT_RULES.md:3: cites proposal D1 as binding")
+        self.write("PROJECT_RULES.md", "# Rules\n\nD1 is still OPEN; do not apply it yet.\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.write("PROJECT_RULES.md", "# Rules\n\nAlways apply D1 (reopened later).\n")
+        self.assert_finding("cites proposal D1 as binding")
+
+    def test_template_example_in_fence_is_not_parsed(self):
+        template = (TEMPLATES.parent / "docs" / "decisions.md").read_text(encoding="utf-8")
+        self.write("docs/decisions.md", template)
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.decisions("```", "## D1: Example   (2026-01-01, status: draft)", "## D1: Again", "```",
+                       "## D1: Real   (2026-01-01, status: accepted)")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_shipped_templates_pass_apart_from_placeholders(self):
+        templates = TEMPLATES.parent
+        for source in sorted((templates / "docs").glob("*.md")):
+            self.write("docs/" + source.name, source.read_text(encoding="utf-8"))
+        self.write("PROJECT_RULES.md", (templates / "PROJECT_RULES.md").read_text(encoding="utf-8"))
+        self.write("docs/handover-archive.md", "")  # created empty at setup (templates/README.md)
+        self.write("docs/playbook-adoption.json", "{}\n")  # adoption manifest, recorded at setup
+        code, output = self.run_docs([("PLACEHOLDER_ALLOWED_IN = []", 'PLACEHOLDER_ALLOWED_IN = ["*"]')])
+        self.assertEqual(code, 0, output)
+
+    def test_tilde_fence_and_longer_backtick_fence(self):
+        self.decisions("~~~", "## D1: Example   (2026-01-01, status: draft)", "```", "## D1: Still fenced", "~~~",
+                       "````", "## D2: Example   (status: draft)", "```", "## D2: Still fenced", "````",
+                       "## D1: Real   (2026-01-01, status: accepted)")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_heading_after_bom_is_parsed(self):
+        (self.root / "docs/decisions.md").write_bytes(
+            "\ufeff## D1: A   (2026-01-01, status: draft)\n".encode("utf-8"))
+        self.assert_finding("docs/decisions.md:1: D1 has invalid status 'draft'")
+
+    def test_crlf_budget_counts_lf_bytes(self):
+        (self.root / "docs/handover.md").write_bytes(b"x\r\n" * 4000)  # 12000 bytes, 8000 with LF
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.assertIn("warning: docs/handover.md: 8000 bytes, 100% of budget 8000", output)
+
+    def test_nested_parentheses_and_trailing_comment_in_status(self):
+        self.decisions("## D1: A   (2026-01-01, status: superseded by D2 (see below)) <!-- moved -->",
+                       "## D2: B (with note)   (2026-01-02, status: accepted (by the user))")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_rejected_status_cited_in_rule_file(self):
+        self.decisions("## D1: A   (2026-01-01, status: rejected)")
+        self.write("PROJECT_RULES.md", "# Rules\n\nApply D1.\n")
+        self.assert_finding("PROJECT_RULES.md:3: cites rejected D1 as binding")
+        self.write("PROJECT_RULES.md", "# Rules\n\nD1 was rejected; do not apply it.\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_self_supersede_and_supersede_by_undecided_fail(self):
+        self.decisions("## D1: A   (2026-01-01, status: superseded by D1)",
+                       "## D2: B   (2026-01-02, status: superseded by D3)",
+                       "## D3: C   (2026-01-03, status: proposal)",
+                       "## D4: D   (2026-01-04, status: superseded by D5)",
+                       "## D5: E   (2026-01-05, status: rejected)")
+        code, output = self.run_docs()
+        self.assertEqual(code, 1, output)
+        self.assertIn("D1 is superseded by itself", output)
+        self.assertIn("D2 is superseded by D3, which is proposal, not accepted", output)
+        self.assertIn("D4 is superseded by D5, which is rejected, not accepted", output)
+
+    def test_superseded_cited_in_rule_file_needs_replacement(self):
+        self.decisions("## D1: A   (2026-01-01, status: superseded by D2)",
+                       "## D2: B   (2026-01-02, status: accepted)")
+        self.write("CLAUDE.md", "# Claude\n\nApply D1.\n")
+        self.assert_finding("CLAUDE.md:3: cites D1, which is superseded by D2; cite the replacement")
+        self.write("CLAUDE.md", "# Claude\n\nApply D2 (replaces D1).\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.write("docs/roadmap.md", "# Roadmap\n\nD1 was replaced.\n")  # reference file, not binding
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+    def test_translated_status_words(self):
+        german = [('ADR_STATUS_LABEL = "status"', 'ADR_STATUS_LABEL = "Status"'),
+                  ('"proposal": "proposal", "accepted": "accepted", "rejected": "rejected"',
+                   '"proposal": "Vorschlag", "accepted": "angenommen", "rejected": "abgelehnt"'),
+                  ('"superseded": "superseded by"', '"superseded": "ersetzt durch"'),
+                  ('PROPOSAL_MARKERS = ["proposal", "open"]', 'PROPOSAL_MARKERS = ["Vorschlag", "offen"]')]
+        self.decisions("## D1: A   (2026-01-01, Status: ersetzt durch D2)",
+                       "## D2: B   (2026-01-02, Status: angenommen)",
+                       "## D3: C   (2026-01-03, Status: Vorschlag)")
+        self.write("PROJECT_RULES.md", "# Rules\n\nD2 gilt. D3 ist offen.\n")
+        code, output = self.run_docs(german)
+        self.assertEqual(code, 0, output)
+        self.decisions("## D1: A   (2026-01-01, Status: accepted)")
+        code, output = self.run_docs(german)
+        self.assertEqual(code, 1, output)
+        self.assertIn("D1 has invalid status 'accepted'", output)
+
+    def test_status_without_label_follows_the_date(self):
+        unlabelled = [('ADR_STATUS_LABEL = "status"', 'ADR_STATUS_LABEL = ""')]
+        self.decisions("## D1: A   (2026-01-01, superseded by D2)",
+                       "## D2: B   (2026-01-02, accepted; amended by D3)",
+                       "## D3: C   (2026-01-03, proposal)")
+        code, output = self.run_docs(unlabelled)
+        self.assertEqual(code, 0, output)
+        self.decisions("## D1: A   (2026-01-01, accepted as proposal)", "## D2: B   (no date)")
+        code, output = self.run_docs(unlabelled)
+        self.assertEqual(code, 1, output)
+        self.assertIn("D1 has invalid status 'accepted as proposal'", output)
+        self.assertIn("D2 has no", output)
+
+    def test_no_decisions_file_skips_adr_checks(self):
+        self.write("docs/roadmap.md", "# Roadmap\n\nSee D4.\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+
+
+if __name__ == "__main__":
+    unittest.main()

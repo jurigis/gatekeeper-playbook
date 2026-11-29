@@ -1,0 +1,24 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "gatekeeper-playbook",
+  "description": "A gate-based playbook and the gate-run skill for AI-assisted development",
+  "owner": {
+    "name": "Juergen Kraus"
+  },
+  "plugins": [
+    {
+      "name": "gatekeeper-playbook",
+      "source": "./",
+      "description": "Gate-based working method, engineering standards, templates and the gate-run skill.",
+      "version": "0.6.0",
+      "license": "MIT",
+      "keywords": [
+        "playbook",
+        "workflow",
+        "quality-gates",
+        "agents",
+        "code-review"
+      ]
+    }
+  ]
+}

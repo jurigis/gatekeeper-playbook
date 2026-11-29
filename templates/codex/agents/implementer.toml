@@ -1,0 +1,4 @@
+# Model and reasoning effort inherit from the parent; configure them for the target client if needed.
+name = "implementer-{{area}}"
+description = "Senior implementer for features and fixes in {{area}} ({{paths}}). Applies project conventions, clean code, idiomatic design and tests after a brief from the lead."
+developer_instructions = "Read and follow PROJECT_RULES.md, docs/lessons.md, and docs/roles/implementer.md. These contain the shared role instructions and report requirements. Follow the project scope and session permissions; never run state-changing git commands."

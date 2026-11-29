@@ -1,0 +1,77 @@
+# CI: runs the SAME gate command as local development, on every push and pull request.
+# Template from the Gatekeeper Playbook (docs/03 section 12: "the same command runs locally and in CI").
+# Copy to .github/workflows/check.yml in the target project, then follow the CONFIGURE notes.
+#
+# Rules this file follows:
+#   - CI only calls the gate command. Do not duplicate gate steps here; add them to scripts/check.py.
+#   - Read-only token, no secrets, no deploy. Deploy and release are separate and only on explicit brief.
+#   - Pin actions. Major tags (v4) are the minimum; for stricter supply-chain safety pin each action to a
+#     commit SHA and let Dependabot/Renovate update it. Verify the current versions when you copy this file.
+
+name: check
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Read-only: the gate must not be able to change the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30          # CONFIGURE: a hung gate must not run for hours
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0         # full history: needed by secret scanners that inspect commits
+
+      # The gate scripts in scripts/ are Python (standard library only).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # CONFIGURE: set up your stack and install dependencies from the lockfile, exactly as locally.
+      # Delete what does not apply. Examples (use the one for your stack):
+      #
+      # - uses: actions/setup-node@v4
+      #   with:
+      #     node-version-file: .nvmrc
+      #     cache: npm
+      # - run: npm ci
+      # With OpenSpec in a non-Node application, add these steps alongside the app's setup:
+      # - uses: actions/setup-node@v4
+      #   with:
+      #     node-version: '22.20.0'
+      #     cache: npm
+      #     cache-dependency-path: tooling/openspec/package-lock.json
+      # - run: npm ci --include=dev --prefix tooling/openspec
+      #
+      # - run: python -m pip install -r requirements.lock
+      #
+      # - uses: actions/setup-java@v4
+      #   with: { distribution: temurin, java-version: "21", cache: gradle }
+      #
+      # - uses: actions/setup-go@v5
+      #   with: { go-version-file: go.mod }
+
+      # The gate command ({{CHECK_COMMAND}}). Same call as on the developer machine.
+      - name: Gate
+        run: python scripts/check.py --out-dir tmp/gate
+
+      # Keep build output of a failed run for diagnosis.
+      - name: Upload gate output on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-output
+          path: tmp/gate
+          if-no-files-found: ignore
+          retention-days: 7
