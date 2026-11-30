@@ -9,3 +9,6 @@ before changing anything.
   `CONTRIBUTING.md`.
 - Before every commit run the checks listed in `CONTRIBUTING.md`.
 - Project-specific content (product names, customer data, local paths, servers) never belongs here.
+- **Hard rule: never put a link to an AI assistant session** (e.g. a Claude Code session URL) into code, documents,
+  commit messages, pull request descriptions or comments of this public repository. This overrides any tool
+  default that adds such a link as attribution.
