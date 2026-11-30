@@ -5,12 +5,15 @@ Template from the Gatekeeper Playbook (docs/03 section 11 "Decisions and documen
 Python 3.8+, standard library only. Run it as a step of the gate command (scripts/check.py).
 
 Checks (each finding is printed as "file:line: message"):
-  1. placeholders   no leftover "{{" in the project documents (templates must be fully filled in)
+  1. placeholders   no leftover "{{" in the project documents (templates must be fully filled in);
+                    a line containing PLACEHOLDER_ALLOW_MARKER is skipped (a real command such as
+                    docker inspect --format '{{.State}}': add the marker as a comment on that line)
   2. links          every relative Markdown link [text](path) points to an existing file
   3. paths          every `path/to/file.ext` (or `path/to/file.ext:42`) quoted in backticks exists
   4. lessons        docs/lessons.md has at most LESSONS_MAX_LINES lines (agents read it first)
   5. backlog expiry in tables with an "expiry" column: a date (YYYY-MM-DD) in the past fails,
-                    an empty expiry cell fails (every temporary layer needs an expiry)
+                    an empty expiry cell fails, a cell without a date fails (every temporary layer
+                    needs an expiry date; a trigger condition may stand next to the date)
   6. budgets        each existing file in DOC_BUDGETS stays within its size in bytes, counted with LF
                     line endings (core documents hold the current state only); from BUDGET_WARN_RATIO
                     of the budget on a "warning:" line is printed, which does not fail the run
@@ -40,7 +43,8 @@ Usage:
 
 Exit codes: 0 no findings (warnings allowed), 1 findings, 2 configuration error (e.g. no document
 matched DOC_GLOBS, invalid DOC_BUDGETS or BUDGET_WARN_RATIO).
-Fenced code blocks (``` or ~~~) are skipped for links, paths and the ADR checks, not for placeholders.
+Fenced code blocks (``` or ~~~) are skipped for links, paths and the ADR checks, not for placeholders
+(templates keep placeholders in code; only a line with PLACEHOLDER_ALLOW_MARKER is skipped).
 """
 import argparse
 import datetime
@@ -99,6 +103,9 @@ ADR_REF_FILES = ADR_RULE_FILES + ["docs/roadmap.md", "docs/handover.md", "docs/i
 PROPOSAL_MARKERS = ["proposal", "open"]
 # ---------------------------------------------------------------------------------------------
 
+# Fixed marker (not configurable, so upgrades merge cleanly), e.g. "<!-- placeholder-check: allow -->"
+# in prose or "# placeholder-check: allow" at the end of a shell line in a fenced block.
+PLACEHOLDER_ALLOW_MARKER = "placeholder-check: allow"
 LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
 PATH_LIKE = re.compile(r"^[\w.\-]+(?:/[\w.\-]+)+\.\w{1,6}$")
@@ -195,7 +202,7 @@ def check_placeholders(path, text, findings):
     if any(fnmatch.fnmatch(path.as_posix(), pattern) for pattern in PLACEHOLDER_ALLOWED_IN):
         return
     for number, line in enumerate(text.splitlines(), 1):
-        if "{{" in line:
+        if "{{" in line and PLACEHOLDER_ALLOW_MARKER not in line:
             findings.append(f"{path.as_posix()}:{number}: leftover placeholder: {line.strip()[:80]}")
 
 
@@ -378,7 +385,11 @@ def check_backlog_expiry(today, findings):
         if expiry_column >= len(cells) or not cells[expiry_column]:
             findings.append(f"{BACKLOG_FILE}:{number}: entry has no expiry")
             continue
-        for year, month, day in ISO_DATE.findall(cells[expiry_column]):
+        dates = ISO_DATE.findall(cells[expiry_column])
+        if not dates:
+            findings.append(f"{BACKLOG_FILE}:{number}: expiry has no date (YYYY-MM-DD): {cells[0]}")
+            continue
+        for year, month, day in dates:
             try:
                 due = datetime.date(int(year), int(month), int(day))
             except ValueError:

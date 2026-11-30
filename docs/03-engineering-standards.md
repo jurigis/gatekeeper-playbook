@@ -169,7 +169,7 @@ check whether the standard library or an existing module suffices.
 - Docs and code change in the same commit, otherwise the docs drift.
 - If the project has an IT concept ([02](02-working-method.md)), it follows the same rule and holds no second copy of numbers or decision metadata.
 
-**Gates:** R reviewer compares docs and code; S script: paths/references in docs exist, byte budgets per core doc [new], ADR checks (unique ascending numbers, valid status, existing references) [new], `docs/lessons.md` at most 80 lines, no leftover `{{` placeholders, expired backlog/flag entries. Template: `templates/scripts/check_docs.py` (backlog expiry is checked in the backlog tables; flags need their own entry there).
+**Gates:** R reviewer compares docs and code; S script: paths/references in docs exist, byte budgets per core doc [new], ADR checks (unique ascending numbers, valid status, existing references) [new], `docs/lessons.md` at most 80 lines, no leftover `{{` placeholders (a real command is exempted per line with `placeholder-check: allow`), expired backlog/flag entries (every expiry needs a date). Template: `templates/scripts/check_docs.py` (backlog expiry is checked in the backlog tables; flags need their own entry there).
 
 ## 12. Environment and operations [proven]
 

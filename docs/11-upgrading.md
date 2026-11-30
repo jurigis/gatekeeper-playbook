@@ -107,6 +107,12 @@ target entries, retaining earlier entries for deferred files. For a split, recor
 tracked destination against its confirmed target template. An accepted adaptation can still differ
 from the upstream template.
 
+Since 0.6.1 `check_docs.py` fails a backlog expiry cell without a `YYYY-MM-DD` date: add a date to such
+entries (a condition may stay next to it) when upgrading. A literal `{{` in a real command is exempted
+per line with the marker `placeholder-check: allow`. `check.py` writes `<out-dir>/check.log`
+(`check-partial.log` for `--only`); add them to ignored files if the out dir is not ignored already.
+Upgrade `check.py` and `gate_shell.py` together: the new `check.py` calls `gate_shell.run(..., log_path=...)`.
+
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
 Starting at the current size for a smaller document leaves no room for the next ADR or handover line.

@@ -111,7 +111,8 @@ Python 3.12.10, Git for Windows `sh.exe`) and on Linux (`python:3.12-slim`) with
 runs, timeout handling, a bad `GATE_SHELL`, and on Windows the `GATE_SHELL=cmd` override and the fallback warning. All
 passed. One difference: after a timeout, `sleep` processes started by Git's `sh` survived on Windows (best effort
 `taskkill /T`), on Linux none survived. The gate returns and reports the timeout in both cases. macOS and Python 3.8 to 3.11
-were not tested.
+were not tested. The run log (`<out-dir>/check.log`, 0.6.1) is covered by `scripts/test_gate_templates.py` (output and
+order in log and console, timeout, a background process left running) on Windows 11; on Linux only through CI.
 
 **[new]** Maven (Java) was verified later, on 2026-11-21, in a real project instead of a sample project: image
 `maven:3.9.16-eclipse-temurin-21` (JDK 21.0.12.1), every planted problem on a dirty tree and twice in a row (rule 9); details

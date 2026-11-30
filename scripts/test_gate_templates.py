@@ -8,6 +8,7 @@ import io
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -24,6 +25,7 @@ def load_template(name):
 
 
 check = load_template("check")
+gate_shell = load_template("gate_shell")
 check_openspec = load_template("check_openspec")
 ratchet = load_template("ratchet")
 
@@ -103,6 +105,10 @@ class GateTests(unittest.TestCase):
                                 check.main()
                             except SystemExit as error:
                                 code = error.code
+                        name = "check-partial.log" if "--only" in arguments else "check.log"
+                        self.log_text = (Path(directory) / name).read_text(encoding="utf-8")
+                        self.log_paths = [call.kwargs.get("log_path") for call in runner.call_args_list]
+                        self.other_logs = sorted(p.name for p in Path(directory).glob("*.log") if p.name != name)
                         return code, output.getvalue(), runner.call_count
 
     def test_all_skipped_is_incomplete(self):
@@ -139,6 +145,29 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("all gates passed", output)
         self.assertEqual(calls, 1)
 
+    def test_log_file_holds_the_run_and_is_named(self):
+        code, output, _ = self.run_gate([{"name": "test", "command": "test"}])
+        self.assertEqual(code, 0)
+        self.assertIn("check: log: ", output)
+        self.assertIn("check: full output in ", output)
+        for fragment in ("=== test: test", "--- gate summary ---", "check: all gates passed"):
+            self.assertIn(fragment, self.log_text)
+        self.assertTrue(self.log_paths and all(str(p).endswith("check.log") for p in self.log_paths))
+
+    def test_partial_run_writes_its_own_log(self):
+        code, output, _ = self.run_gate([
+            {"name": "lint", "command": "lint"}, {"name": "test", "command": "test"},
+        ], ["--only", "lint"])
+        self.assertEqual(code, 0)
+        self.assertIn("check-partial.log", output)
+        self.assertIn("partial run", self.log_text)
+        self.assertEqual(self.other_logs, [])
+
+    def test_failed_run_is_logged_too(self):
+        code, _, _ = self.run_gate([{"name": "test", "command": "test"}], result=(1, "", ""))
+        self.assertEqual(code, 1)
+        self.assertIn("check: FAILED: test", self.log_text)
+
     def test_failed_gate_is_red(self):
         code, output, _ = self.run_gate([
             {"name": "test", "command": "test"},
@@ -146,6 +175,66 @@ class GateTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("FAILED", output)
         self.assertNotIn("all gates passed", output)
+
+
+class GateShellLogTests(unittest.TestCase):
+    def run_logged(self, command, timeout=60, before=b""):
+        console = io.StringIO()
+        # a background process left running may still hold the log open (Windows cannot delete it then)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+            log_path = Path(directory) / "check.log"
+            log_path.write_bytes(before)
+            started = time.monotonic()
+            with contextlib.redirect_stdout(console), contextlib.redirect_stderr(io.StringIO()):
+                code, out, err = gate_shell.run(command, timeout, log_path=log_path)
+            self.elapsed = time.monotonic() - started
+            return code, log_path.read_bytes().decode("utf-8"), console.getvalue(), out, err
+
+    def test_stdout_and_stderr_reach_log_and_console(self):
+        code, log, console, out, err = self.run_logged("echo log-out; echo log-err 1>&2; exit 3", before=b"header\n")
+        self.assertEqual(code, 3)
+        self.assertTrue(log.startswith("header\n"), log)  # appended, not overwritten
+        for text in (log, console):
+            self.assertIn("log-out", text)
+            self.assertIn("log-err", text)
+        self.assertNotIn("header", console)
+        self.assertEqual((out, err), ("", ""))
+
+    def test_timeout_returns_none_without_waiting_for_the_command(self):
+        code, log, _, _, _ = self.run_logged("echo started; sleep 30", timeout=1)
+        self.assertIsNone(code)
+        self.assertIn("started", log)
+        self.assertLess(self.elapsed, 15)
+
+    def test_background_process_does_not_block_the_gate(self):
+        code, _, _, _, _ = self.run_logged("echo a; sleep 12 & echo b")
+        self.assertEqual(code, 0)
+        self.assertLess(self.elapsed, 10)
+
+    def test_capture_and_log_path_exclude_each_other(self):
+        with self.assertRaises(ValueError):
+            gate_shell.run("echo x", 10, capture=True, log_path="x.log")
+
+
+class GateEndToEndTests(unittest.TestCase):
+    def test_real_run_prints_and_logs_the_same_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            source = (TEMPLATES / "check.py").read_text(encoding="utf-8").replace(
+                "STEPS = [\n", 'STEPS = [\n    {"name": "hello", "command": "echo e2e-out; echo e2e-err 1>&2"},\n'
+                '    {"name": "bad", "command": "echo e2e-bad; exit 4"},\n', 1)
+            (root / "scripts" / "check.py").write_text(source, encoding="utf-8")
+            (root / "scripts" / "gate_shell.py").write_text(
+                (TEMPLATES / "gate_shell.py").read_text(encoding="utf-8"), encoding="utf-8")
+            result = subprocess.run([sys.executable, "-B", "scripts/check.py"], cwd=root,
+                                    capture_output=True, check=False)
+            console = result.stdout.decode("utf-8").replace("\r\n", "\n")
+            log = (root / "tmp" / "gate" / "check.log").read_bytes().decode("utf-8").replace("\r\n", "\n")
+        self.assertEqual(result.returncode, 1, console)
+        for fragment in ("e2e-out", "e2e-err", "e2e-bad", "bad          FAILED (exit 4)", "check: FAILED: bad"):
+            self.assertIn(fragment, log)
+        self.assertEqual(console, log)
 
 
 class DocsGateTests(unittest.TestCase):
@@ -224,6 +313,27 @@ class DocsGateTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.write("docs/archive/2025/left.md", "# Left\n\n{{NAME}}\n")
         self.assert_finding("docs/archive/2025/left.md:3: leftover placeholder")
+
+    def test_placeholder_allow_marker_exempts_only_its_line(self):
+        self.write("docs/runbook.md", "# Runbook\n\n"
+                   "Restarts: `docker inspect --format '{{.RestartCount}}' app` <!-- placeholder-check: allow -->\n\n"
+                   "```sh\ndocker inspect --format '{{.State.Status}}' app  # placeholder-check: allow\n```\n")
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.write("docs/runbook.md", "# Runbook\n\n<!-- placeholder-check: allow -->\n"
+                   "`docker inspect --format '{{.RestartCount}}' app`\n")
+        self.assert_finding("docs/runbook.md:4: leftover placeholder")
+
+    def test_backlog_expiry_needs_a_date(self):
+        table = ("# Backlog\n\n| Id | Debt | Why | Planned when / expiry | Found by |\n|---|---|---|---|---|\n"
+                 "| T1 | no linter | drift | {} | lead |\n")
+        self.write("docs/backlog.md", table.format("before the first server script"))
+        self.assert_finding("docs/backlog.md:5: expiry has no date (YYYY-MM-DD): T1")
+        self.write("docs/backlog.md", table.format("2026-06-30 or before the first server script"))
+        code, output = self.run_docs()
+        self.assertEqual(code, 0, output)
+        self.write("docs/backlog.md", table.format("2025-12-31"))
+        self.assert_finding("docs/backlog.md:5: expired on 2025-12-31: T1")
 
     def test_same_broken_link_outside_archive_fails(self):
         self.write("docs/notes.md", "# Notes\n\nSee [gone](removed.md).\n")

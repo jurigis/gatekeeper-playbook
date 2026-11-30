@@ -10,7 +10,7 @@
       "name": "gatekeeper-playbook",
       "source": "./",
       "description": "Gate-based working method, engineering standards, templates and the gate-run skill.",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "license": "MIT",
       "keywords": [
         "playbook",

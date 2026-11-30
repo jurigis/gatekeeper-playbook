@@ -16,7 +16,13 @@ Exit codes: 0 all selected steps passed, 1 failed, timed out or incomplete (skip
 2 configuration error. A successful --only run is a partial check, not a full gate.
 
 Rules this script enforces:
-  - Output of every step is streamed unfiltered: the lead must see real command output (principle: agent reports are claims).
+  - Output of every step is shown unfiltered: the lead must see real command output (principle: agent reports are claims).
+  - The whole run (step output with stderr merged into stdout, plus the summary) is also written to
+    <out-dir>/check.log (--only runs: check-partial.log, so a partial run never replaces the full-run log),
+    overwritten on each run. Its path is printed at the start and before the result, so every report can
+    name a log the lead can open. Steps write into that file, not to a terminal: some tools then drop
+    colours and progress bars or buffer their output (see gate_shell.run). A background process that a
+    step leaves running can still write into the log later (on Windows over later lines): redirect its output.
   - A step is never silently dropped: a step you cannot run yet is marked with "skip": "<reason>" and shows up
     as SKIPPED in the summary and makes the run INCOMPLETE (exit 1). An empty STEPS list is an error,
     not a green run. Gates that do not apply must be removed from STEPS, not marked as skipped.
@@ -82,11 +88,23 @@ def validate():
             config_error(f"step '{step['name']}' still contains an unreplaced placeholder: {step['command']}")
 
 
-def run_step(step, env):
-    print(f"\n=== {step['name']}: {step['command']}", flush=True)
+class Echo:
+    """Print a line and append it to the log file, so the log holds the same text as the console."""
+
+    def __init__(self, log_path):
+        self.log_path = log_path
+
+    def __call__(self, text=""):
+        print(text, flush=True)
+        with open(self.log_path, "ab") as log:
+            log.write((text + "\n").encode("utf-8", errors="replace"))
+
+
+def run_step(step, env, say, log_path):
+    say(f"\n=== {step['name']}: {step['command']}")
     started = time.monotonic()
     timeout = step.get("timeout", DEFAULT_TIMEOUT)
-    code, _, _ = gate_shell.run(step["command"], timeout, env=env)
+    code, _, _ = gate_shell.run(step["command"], timeout, env=env, log_path=log_path)
     if code is None:
         status = f"FAILED (timeout after {timeout}s)"
     else:
@@ -115,40 +133,53 @@ def main():
         return
 
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
-    print(f"check: shell: {gate_shell.describe()}")
+    # a partial run never overwrites the evidence of the last full run
+    log_path = Path(args.out_dir) / ("check-partial.log" if args.only else "check.log")
+    log_path.write_bytes(b"")
+    code = run_steps(steps, args, Echo(log_path), log_path)
+    if code:
+        sys.exit(code)
+
+
+def run_steps(steps, args, say, log_path):
+    """Run the steps, write the summary and return the exit code."""
+    say(f"check: log: {log_path.as_posix()}")
+    say(f"check: shell: {gate_shell.describe()}")
     env = dict(os.environ, GATE_OUT_DIR=args.out_dir)
 
     results = []
     for step in steps:
         if "skip" in step:
-            print(f"\n=== {step['name']}: SKIPPED ({step['skip']})")
+            say(f"\n=== {step['name']}: SKIPPED ({step['skip']})")
             results.append((step["name"], "SKIPPED: " + step["skip"], 0.0))
             continue
-        status, seconds = run_step(step, env)
+        status, seconds = run_step(step, env, say, log_path)
         results.append((step["name"], status, seconds))
         if args.fail_fast and status != "passed":
             break
 
-    print("\n--- gate summary ---")
+    say("\n--- gate summary ---")
     for name, status, seconds in results:
-        print(f"{name:<12} {status:<28} {seconds:6.1f}s")
+        say(f"{name:<12} {status:<28} {seconds:6.1f}s")
     not_run = [s["name"] for s in steps if s["name"] not in {r[0] for r in results}]
     if not_run:
-        print(f"not run (fail-fast): {', '.join(not_run)}")
+        say(f"not run (fail-fast): {', '.join(not_run)}")
     failed = [r[0] for r in results if r[1].startswith("FAILED")]
     skipped = [r[0] for r in results if r[1].startswith("SKIPPED")]
     if skipped:
-        print(f"note: {len(skipped)} gate(s) skipped, not secured: {', '.join(skipped)}")
+        say(f"note: {len(skipped)} gate(s) skipped, not secured: {', '.join(skipped)}")
+    say(f"check: full output in {log_path.as_posix()}")
     if failed or not_run:
-        print(f"check: FAILED: {', '.join(failed)}")
-        sys.exit(1)
+        say(f"check: FAILED: {', '.join(failed)}")
+        return 1
     if skipped:
-        print(f"check: INCOMPLETE: skipped gates: {', '.join(skipped)}")
-        sys.exit(1)
+        say(f"check: INCOMPLETE: skipped gates: {', '.join(skipped)}")
+        return 1
     if args.only:
-        print("check: selected gates passed (partial run with --only; not a full gate)")
+        say("check: selected gates passed (partial run with --only; not a full gate)")
     else:
-        print("check: all gates passed")
+        say("check: all gates passed")
+    return 0
 
 
 if __name__ == "__main__":
