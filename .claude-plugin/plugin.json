@@ -1,6 +1,6 @@
 {
   "name": "gatekeeper-playbook",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Playbook for AI-assisted development with an agent team: a gate-based working method, engineering standards, templates, and the gate-run skill (orient, define, plan, implement, verify, review, approve, hand over).",
   "license": "MIT",
   "keywords": [

@@ -89,37 +89,101 @@ def _kill_tree(process):
     process.kill()
 
 
-def run(command, timeout, capture=False, env=None):
+def _warn(message, log_path=None):
+    print(f"gate_shell: warning: {message}", file=sys.stderr)
+    if log_path is not None:
+        with open(log_path, "ab") as log:
+            log.write(f"gate_shell: warning: {message}\n".encode("utf-8"))
+
+
+def _echo(data):
+    """Write the child's raw bytes to the console unchanged, as if the child had written them itself."""
+    try:
+        descriptor = sys.stdout.fileno()
+    except (AttributeError, OSError):  # a text-only stdout, e.g. redirected in tests
+        sys.stdout.write(data.decode("utf-8", errors="replace"))
+        sys.stdout.flush()
+        return
+    try:
+        while data:
+            data = data[os.write(descriptor, data):]
+    except BrokenPipeError:  # console closed early (e.g. "| head"): keep waiting, the log stays complete
+        pass
+
+
+def _kill(process):
+    _kill_tree(process)
+    if _WINDOWS:  # a second sweep catches processes that appeared during the first
+        time.sleep(0.5)
+        _kill_tree(process)
+
+
+def _follow(process, log_path, start, timeout):
+    """Copy what the child appends to the log to the console until it exits.
+
+    Returns False on timeout, after killing the process tree; never waits for escaped processes.
+    """
+    deadline = time.monotonic() + timeout
+    finished = True
+    with open(log_path, "rb") as reader:
+        reader.seek(start)
+        while process.poll() is None:
+            if time.monotonic() >= deadline:
+                _kill(process)
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                finished = False
+                break
+            _echo(reader.read())
+            time.sleep(0.1)
+        _echo(reader.read())
+    return finished
+
+
+def run(command, timeout, capture=False, env=None, log_path=None):
     """Run `command` in the shell. Returns (returncode, stdout, stderr); returncode is None on timeout.
 
     capture=False streams the output to the console (stdout and stderr come back as ""); capture=True returns it.
+    log_path (only with capture=False): the child writes stdout and stderr, merged, directly into this file
+    (appended) and the new bytes are copied unchanged to the console. There is no pipe, so a background
+    process left running cannot block the gate. The child does not see a terminal: tools may drop colours
+    and progress bars and buffer their output (e.g. set PYTHONUNBUFFERED=1 in the step where that matters).
     """
     global _warned
+    if capture and log_path is not None:
+        raise ValueError("gate_shell.run: capture and log_path exclude each other")
     shell = posix_shell()
     if shell:
         argv, use_native = [shell, "-c", command], False
     else:
         argv, use_native = command, True
         if _WINDOWS and not _warned and not _forced_native():
-            print("gate_shell: warning: no POSIX shell found (install Git for Windows or set GATE_SHELL); "
-                  "using cmd.exe, POSIX commands will fail", file=sys.stderr)
+            _warn("no POSIX shell found (install Git for Windows or set GATE_SHELL); "
+                  "using cmd.exe, POSIX commands will fail", log_path)
             _warned = True
     options = {"env": env, "shell": use_native}
     if capture:
         options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if not _WINDOWS:
         options["start_new_session"] = True
-    process = subprocess.Popen(argv, **options)
-    try:
-        out, err = process.communicate(timeout=timeout)
-        return process.returncode, out or "", err or ""
-    except subprocess.TimeoutExpired:
-        _kill_tree(process)
-        if _WINDOWS:  # a second sweep catches processes that appeared during the first
-            time.sleep(0.5)
-            _kill_tree(process)
+    sys.stdout.flush()
+    if log_path is None:
+        process = subprocess.Popen(argv, **options)
         try:
-            out, err = process.communicate(timeout=10)
+            out, err = process.communicate(timeout=timeout)
+            return process.returncode, out or "", err or ""
         except subprocess.TimeoutExpired:
-            out, err = "", ""
-        return None, out or "", err or ""
+            _kill(process)
+            try:
+                out, err = process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+            return None, out or "", err or ""
+    with open(log_path, "ab") as sink:
+        sink.seek(0, os.SEEK_END)  # Windows emulates append in the C runtime only; the child writes at this position
+        start = sink.tell()
+        process = subprocess.Popen(argv, stdout=sink, stderr=subprocess.STDOUT, **options)
+    finished = _follow(process, log_path, start, timeout)
+    return (process.returncode if finished else None), "", ""
