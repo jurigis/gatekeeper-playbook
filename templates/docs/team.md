@@ -7,7 +7,7 @@ defined by shared instructions in `docs/roles/` and adapters in `.claude/agents/
 | Role (file) | Task | Rights | Model | Active |
 |---|---|---|---|---|
 | `implementer-{{area}}` | builds in `{{paths}}` with its tests; own {{tools/rights/domain}} | writes | strongest (default); cheaper for purely mechanical briefs | delegated work |
-| `qa-tester` | runs all gates, writes tests, reports reproducible failures | writes tests only | cheaper | every milestone |
+| `qa-tester` | runs the final full gate when named its owner, writes tests, reports reproducible failures | writes tests only | cheaper | every milestone |
 | `adversarial-reviewer` | attacks results and decisions | read-only | strongest | every M/L change |
 | `architecture-reviewer` | module boundaries, interfaces, naming, duplication, patches, error handling, fallbacks, performance | read-only | strongest | every M/L change |
 | `security-privacy-reviewer` | secrets, data flow, dependencies, legal texts | read-only | strongest | storage, accounts, server, payments |

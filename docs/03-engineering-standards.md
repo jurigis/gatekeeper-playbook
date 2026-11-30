@@ -176,6 +176,7 @@ check whether the standard library or an existing module suffices.
 - **Reproducible environment** (container or lockfile + version file), **one entry command** for everything (`scripts/…` or Makefile). Nothing is installed "on the side" on the development machine if the project defines it.
 - **Configuration via environment**, never in code; defaults safe.
 - **One gate command** (`check`) runs format, lint, types, tests, build, budgets, scans; the same command runs locally and in CI.
+- **Quick profile [new]:** `check --quick` runs only the steps marked quick (cheap gates plus unit tests) and is labelled a partial run; it is the loop check before review, the full gate runs once on the final diff ([02, When the gate runs](02-working-method.md#when-the-gate-runs-new)). Gate: T `check.py` tests (quick selection, own log `<out-dir>/check-quick.log`); R that reviews start after a green quick log.
 - **Deploy and release** only per checklist and on explicit brief. **Gates:** S the gate command itself (locally and in CI), R release checklist.
 
 ## 13. Scaling and operations [new]
@@ -193,6 +194,7 @@ check whether the standard library or an existing module suffices.
   For routine S/M work use the project's commit policy. Approval points for L work, milestones and
   releases are defined in the [working method](02-working-method.md). With several humans: branch + review (open, see [07](07-status-and-gaps.md)).
 - Never bypass hooks; fix the error.
+- **Optional pre-commit hook [new]:** the [pre-commit template](../templates/scripts/pre-commit) runs the quick profile, never the full gate. It checks the working tree, not the staged state. Gate: T hook test (green/red) in the playbook; R that the hook never runs the full gate.
 
 ## 15. Risks specific to AI-assisted development [new]
 

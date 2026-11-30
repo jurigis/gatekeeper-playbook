@@ -1,0 +1,54 @@
+#!/bin/sh
+# Optional git pre-commit hook [new]: runs the quick profile of the gate command and blocks the commit on red.
+#
+# Template from the Gatekeeper Playbook (docs/08-tooling-by-stack.md, "How to use"). POSIX sh; also runs under
+# the sh of Git for Windows.
+#
+# Install (pick one):
+#   - copy to scripts/hooks/pre-commit, make it executable and run once per clone:
+#     git config core.hooksPath scripts/hooks
+#     Executable: `git add --chmod=+x scripts/hooks/pre-commit` sets only the mode in the index; on Linux and macOS
+#     also run `chmod +x scripts/hooks/pre-commit` for the working-tree file, or git skips the hook.
+#   - or copy to .git/hooks/pre-commit (local to this clone, not versioned; chmod +x on Linux and macOS)
+#
+# Notes:
+#   - It checks the working tree, not the staged state: a partially staged commit can pass although the staged
+#     content alone would fail. The full gate on the final diff before commit stays the evidence.
+#   - Never put the full gate here. A slow hook pushes people to `git commit --no-verify`, which the playbook
+#     forbids. If the quick profile is too slow, replace `--quick` in gate_command with `--only docs` (or another
+#     cheap step).
+#   - Requires steps marked "quick": True in scripts/check.py; otherwise check.py exits 2 and the commit is blocked.
+#   - Python command: env var PYTHON, else python3, else python. PYTHON must be a single executable path without
+#     arguments (e.g. /usr/bin/python3, not "py -3"); use gate_command for anything else.
+#   - Output goes to tmp/gate-hook, so the hook never overwrites the log of a gate run in tmp/gate.
+
+# ---------------------------------------------------------------------------------------------
+# CONFIGURE: the gate command the hook runs (evaluated after cd to the project root, with $python_cmd set).
+# Projects whose gate runs through a wrapper or container (environment rule in PROJECT_RULES.md, e.g.
+# "./scripts/run python scripts/check.py") put that wrapper here, and delete the Python lookup below if the wrapper
+# needs no Python on the host. Keep --out-dir tmp/gate-hook: the failure message points there.
+gate_command='"$python_cmd" scripts/check.py --quick --out-dir tmp/gate-hook'
+# ---------------------------------------------------------------------------------------------
+
+if [ -n "${PYTHON:-}" ]; then
+    python_cmd=$PYTHON
+elif command -v python3 >/dev/null 2>&1 && python3 -c "" >/dev/null 2>&1; then
+    python_cmd=python3
+elif command -v python >/dev/null 2>&1; then
+    python_cmd=python
+else
+    echo "pre-commit: no Python found (set PYTHON); commit blocked" >&2
+    exit 1
+fi
+
+# hooks run from the top of the working tree; cd anyway in case the hook is called by hand
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+eval "$gate_command"
+status=$?
+if [ "$status" -ne 0 ]; then
+    echo "pre-commit: gate not green (exit $status); see the output above; logs in tmp/gate-hook/; commit blocked" >&2
+    exit 1
+fi
+exit 0

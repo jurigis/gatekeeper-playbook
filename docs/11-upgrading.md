@@ -112,6 +112,12 @@ entries (a condition may stay next to it) when upgrading. A literal `{{` in a re
 per line with the marker `placeholder-check: allow`. `check.py` writes `<out-dir>/check.log`
 (`check-partial.log` for `--only`); add them to ignored files if the out dir is not ignored already.
 Upgrade `check.py` and `gate_shell.py` together: the new `check.py` calls `gate_shell.run(..., log_path=...)`.
+Since 0.7.0: the quick profile [new] (`check.py --quick`) runs only steps marked `"quick": True`. The `CONFIGURE` block of
+`check.py` is project-owned, so an upgrade does not mark steps: mark the cheap gates and unit tests in the
+project's `STEPS` yourself ([08](08-tooling-by-stack.md) shows which). `--quick` without a marked step is a
+configuration error (exit 2). A quick run writes `<out-dir>/check-quick.log`; ignore it like `check.log`. Upgrade the role files, briefs
+and `PROJECT_RULES.md` together with `check.py`; until the project marks quick steps, it counts as a
+project without a quick profile (full gate in phase 4).
 
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.

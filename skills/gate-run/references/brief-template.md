@@ -9,10 +9,13 @@ Acceptance criteria: <OpenSpec change ID, scenario and task references if used; 
 Constraints: <project rules that apply: language, style, a11y, privacy, no new deps, ...>
 Design quality: <architecture sections, language/framework conventions, formatter/linter checks>
 New patterns/abstractions: <report problem, simpler alternative, trade-off; ADR/approval for structural changes>
-Do NOT: touch <areas>, commit, change decisions, add features beyond the criteria.
+Do NOT: touch <areas>, commit, change decisions, add features beyond the criteria,
+        build into shared output directories (use <own dir>).
 Tests: <what to add/update; bugfix = failing test first>
 Communication: reply to the lead in concise English. Preserve quoted evidence verbatim.
-Verify with: <exact commands>
+Verify with: <quick profile, e.g. <check> --quick --out-dir <own dir>; without a quick profile the full
+             gate with --out-dir <own dir>; extra commands>
+Report only when that run is green; name its log path.
 For each check: read the full output. Give command, exit status, result and log location.
 For failures: include the diagnostic and smallest verified reproduction, or mark reproduction pending.
 Return: changed files, checks run or skipped, design self-check and rationale for new
@@ -22,7 +25,9 @@ abstractions, open questions, follow-ups noticed.
 ## Reviewer brief (read-only)
 
 ```
-Review <diff/files>. You are read-only. Attack, do not confirm: find bugs, regressions,
+Review <diff/files>. You are read-only.
+Gate log: <path>. Do not run the full gate.
+Attack, do not confirm: find bugs, regressions,
 contradictions with <docs>, missing tests, unjustified assumptions, decisions the user never made.
 Where OpenSpec applies, trace each changed scenario to the diff and a test or recorded manual result.
 Check readability, testability and idioms against <project standards>; require a concrete scenario
@@ -30,4 +35,15 @@ for unnecessary complexity or patterns. Formatter/linter own mechanical style.
 Return findings ranked by severity with file:line, a concrete failure scenario each, and a
 standard/evidence and verdict per finding (confirmed / plausible). Separate required fixes from
 optional suggestions. No fixes, no praise.
+```
+
+## Architecture review brief (read-only)
+
+```
+Review <diff> against <architecture doc> and the architecture reviewer checklist.
+Gate log: <path>. Do not run the full gate. Read the architecture/ratchet results in that log; report
+missing ones as not verified.
+Report boundary violations, interfaces without validation/contract test/ADR, naming, duplication,
+patches without expiry, swallowed errors, untested fallbacks, performance risks. Location + scenario +
+standard/evidence per finding; separate "must fix" from backlog debt and label optional suggestions.
 ```

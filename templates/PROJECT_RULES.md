@@ -47,7 +47,9 @@ Delete this paragraph together with the table row if the project has no IT conce
   work follow this project's commit policy: {{when the lead may commit}}.
 - **Outward-facing or hard-to-reverse actions** (deploy, publish, server, email, delete) only on explicit request, each time.
 - **No secrets in the repo** (`.env.example` only). Never print secret values; report path and type.
-- **One gate command:** `{{CHECK_COMMAND}}` runs format, lint, types, tests, build, budgets, secret scan, audit. Red = fix before review.
+- **One gate command:** `{{CHECK_COMMAND}}` runs format, lint, types, tests, build, budgets, secret scan, audit.
+  Its quick profile (`--quick`: cheap gates plus unit tests) must be green before review; red = fix before review.
+  The full gate runs once on the final diff, by one owner (playbook docs/02, "When the gate runs").
 - {{Environment rule, e.g. "Docker only: run everything via ./scripts/run <args>"}}
 
 ## Engineering standards (binding; each has a gate, see playbook docs/03)
@@ -80,11 +82,12 @@ Delete this paragraph together with the table row if the project has no IT conce
 
 ## Quality gates (every milestone)
 
-1. `{{CHECK_COMMAND}}` green; real output seen by the lead.
-2. {{QA on target environments, e.g. phone sizes, offline/slow network, update test, load test}}
-3. **Adversarial review** (read-only, on the diff) and **architecture review** for M/L changes.
-4. {{UX review: only if UI}}  {{Privacy/security review: if storage, accounts, server, payments, analytics}}  {{Domain review: if domain content}}
-5. Fix confirmed findings, short report to the user, then **wait for approval**.
+1. Quick profile (`{{CHECK_COMMAND}} --quick`) green; without one, the full gate.
+2. **Adversarial review** (read-only, on the diff) and **architecture review** for M/L changes.
+3. {{UX review: only if UI}}  {{Privacy/security review: if storage, accounts, server, payments, analytics}}  {{Domain review: if domain content}}
+4. Fix confirmed findings.
+5. `{{CHECK_COMMAND}}` (full gate) green on the final diff; real output seen by the lead. {{QA on target environments, e.g. phone sizes, offline/slow network, update test, load test}}
+6. Short report to the user, then **wait for approval**.
 
 ## Process
 
