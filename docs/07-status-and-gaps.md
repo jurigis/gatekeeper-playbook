@@ -22,7 +22,7 @@ adoption path for existing projects with baseline.
 ## Known gaps and open points
 
 - **Concrete tools:** a first mapping exists for Node/TypeScript, Python, Java/Kotlin and Go ([08](08-tooling-by-stack.md)): verified against sample projects in Docker, never in a real project, all **[new]**. Exception: Maven (Java) was verified in a real project on a dirty tree and twice in a row, still **[new]** (no milestone yet). Missing: other stacks (Rust, C#/.NET, PHP, mobile), a verified OWASP dependency-check, JVM licence check, Kotlin on Maven, Maven ratchet metrics, the Linux/macOS branch of the Maven Docker helper, golangci-lint v1, macOS (never run on a Mac), terminating the child processes of a timed-out command on Windows (works on Linux and macOS, best effort on Windows), and a run inside GitHub Actions.
-- **Scripts:** all three are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. Flag expiry is not checked separately; flags need a backlog entry.
+- **Scripts:** the three core scripts are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. The consolidation helper `templates/scripts/check_moved.py` and the `PREFLIGHT` checks of `check.py` [new] are tested only by the playbook tests, never in a real project. Flag expiry is not checked separately; flags need a backlog entry.
 - **CI:** a GitHub Actions template exists (`templates/ci/github-actions-check.yml`, runs the gate command; YAML syntax checked, never run on GitHub). Other CI systems (GitLab CI, etc.) have no template; they only need to call the same gate command. Not covered: deploy/release pipelines.
 - **Concurrent full gate runs:** "never two full runs in one working tree at once" is secured by review only; `check.py` has no lock (a lock left behind by a killed run would block the gate, notably on Windows). Parallel quick runs in one tree (for example unit tests writing coverage or build output into the tree) are not prevented either. Revisit if the rule is broken in practice.
 - **Guideline values** (400 lines, 60-line function, complexity 10) are starting values, not law; adapt per project via ADR.
@@ -36,7 +36,7 @@ adoption path for existing projects with baseline.
 Proposals only; implementation after the maintainer decides, via the normal process. Each comes from one
 project and needs a verification method before it is adopted ([CONTRIBUTING](../CONTRIBUTING.md)). Sources
 (2026-11): FR-1 to FR-12 a field report of an operations project; FR-13 to FR-19 a field report of a service
-project with a web plugin.
+project with a web plugin; FR-20 to FR-27 a field report of a project upgrading from 0.6.0 to 0.7.0.
 
 | Id | Proposal | Size | Status |
 |---|---|---|---|
@@ -52,6 +52,8 @@ project with a web plugin.
 | FR-17 | Single source for rules: role files, glossary and concept docs link to the rule instead of restating it; consolidation step (3) names them; a restated rule is a review finding (docs/02, adversarial reviewer) | M | open |
 | FR-18 | Reviews: the brief names evidence the lead already produced (script and log) for spot checks, without a verdict; re-review covers changed areas only, without a gate run, with a short answer; user decisions surfaced by reviews are asked in one round before the fix round (skill Phase 5/6, brief templates) | S | open |
 | FR-19 | Path-based gate selection while iterating, by project ADR only; the full run before commit stays mandatory (docs/08 note) | S | open |
+| FR-26 | Stale backlog references: optional `BACKLOG_ID_PATTERN` in `check_docs.py`; warn when an active document cites a backlog ID that exists only in an archive (mirrors "unknown decision"; detecting "still called open" in prose is not checkable). Costs every adopter a merge outside CONFIGURE | M | open |
+| FR-27 | Reduced gate for docs-only diffs: opt-in by project ADR, `check.py --docs-only` refuses the mode unless every changed path matches a docs path list, runs the docs steps plus the quick profile; CI keeps the full run. Maintainer decision (2026-11-30): the full gate stays mandatory until a second project asks; overlaps FR-19 | M | open |
 
 ## Maintenance of the playbook
 
@@ -79,6 +81,15 @@ OWASP guidance. Third-party tools are only named and invoked, never bundled: git
 ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be added here if they are identified.
 
 ## Changelog
+
+- 0.8.0: upgrades and consolidation from a field report (FR-20 to FR-25): docs/11 starts with "Upgrade in order" (check
+  the loaded playbook version, update, fresh session, then assess) and documents split provenance (fetch an earlier
+  playbook history into the checkout; covered by a regression test); `check.py` checks the services its selected steps
+  `"needs"` (`PREFLIGHT`) before the first step and exits 1 "environment not ready"; quick marks are chosen from measured
+  step durations; consolidation reports pair each clause of a removed lesson or rule with its cover, the reviewer brief
+  notes that "In progress" never shows in the diff, and the optional `check_moved.py` lists removed lines not moved
+  verbatim to an archive. Not adopted: separate `gate-upgrade` / `gate-consolidate` skills (FR-22), because gate-run
+  already routes to docs/11 and docs/02 and a new skill would not fix a stale session. Upgrade notes in [11](11-upgrading.md).
 
 - 0.7.0: when the gate runs, from field reports (FR-4, FR-11, FR-13, FR-14): `check.py --quick` runs the steps marked
   `"quick": True` (cheap gates plus unit tests) and writes `check-quick.log`; implementers report and reviews start after

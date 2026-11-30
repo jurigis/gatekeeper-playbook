@@ -50,10 +50,11 @@ Reply in the language the user is currently using. Follow language switches and 
      roles as that guide describes; change the team only as the owner approves.
 
    Continue to the change phases below once the human approves the setup or adoption direction.
-6. For a playbook upgrade, read `docs/11-upgrading.md` under the resolved playbook root. Run its
-   read-only assessment using `scripts/playbook_upgrade.py` under that same root and an explicit
-   upstream Git checkout. Present the proposed changes and wait for approval before editing.
-   After approval, use the usual gates and reviews. For new adoption, record bases per the guide.
+6. For a playbook upgrade, follow "Upgrade in order" in `docs/11-upgrading.md` under the resolved playbook
+   root. First compare the loaded playbook version with the target; if it is older, stop and ask the user
+   to update and start a fresh session. Run the read-only assessment using `scripts/playbook_upgrade.py`
+   under that same root and an explicit upstream Git checkout. Present the proposed changes and wait for
+   approval before editing. After approval, use the usual gates and reviews. For new adoption, record bases per the guide.
 7. For consolidation, follow `docs/02` "Consolidation" under the resolved playbook root: own commit without feature
    changes, meaning-preserving; status changes of decisions are the user's decisions.
 

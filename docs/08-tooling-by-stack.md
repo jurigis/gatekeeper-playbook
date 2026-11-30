@@ -25,10 +25,19 @@ line is the value ([`templates/scripts/check.py`](../templates/scripts/check.py)
 5. **Quick profile [new]:** steps marked `"quick": True` form the profile that `check.py --quick` runs for feedback
    while working; it writes `check-quick.log` and is a partial run, not the full gate. Quick = cheap, offline gates
    plus unit tests (format, lint, types, arch, unit tests, docs; ratchet only if all its metrics are cheap); never
-   build, e2e, audit, scans or steps that download tools at run time (such as `npx --yes jscpd@...`). The optional
+   build, e2e, audit, scans or steps that download tools at run time (such as `npx --yes jscpd@...`). Choose the
+   marks from measured durations, not from assumptions: run the full gate once and read the seconds per step in the
+   `check.log` summary; where a step depends on a cache (npm/npx, Gradle, Maven, Docker images) measure it with a
+   cold cache too, since a step that is cheap only when warm is not quick. Name the run and its numbers in the commit
+   or ADR that marks the steps. *How to verify:* review checks the marks against those numbers. The optional
    hook [`templates/scripts/pre-commit`](../templates/scripts/pre-commit) runs the quick profile before each commit.
    The quick marks in the stack blocks below are [new]: the Docker verification ran the full step lists, not a
    quick profile.
+6. **Preflight [new]:** a step that needs a running service (a Docker daemon for a Docker-wrapped tool, a database
+   for integration tests) names it in `"needs"`, and `PREFLIGHT` in `check.py` holds a fast read-only check with a hint
+   (for Docker: `docker info`). Before the first step, `check.py` runs the checks the selected steps need; if one fails,
+   no step runs and the run exits 1 with "environment not ready" instead of failing mid-run. *How to verify:* T tests
+   in the playbook (failed check runs no step, `--quick` checks only what its steps need).
 
 ## Overview: gate to tool
 
