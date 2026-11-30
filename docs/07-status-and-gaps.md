@@ -30,6 +30,35 @@ adoption path for existing projects with baseline.
 - **Security and legal review by AI** replaces neither a pen test nor legal advice.
 - The templates are deliberately lean; whoever creates more documents must also maintain them.
 
+### Open proposals from field reports (not decided)
+
+Proposals only; implementation after the maintainer decides, via the normal process. Each comes from one
+project and needs a verification method before it is adopted ([CONTRIBUTING](../CONTRIBUTING.md)). Sources
+(2026-11): FR-1 to FR-12 a field report of an operations project; FR-13 to FR-19 a field report of a service
+project with a web plugin.
+
+| Id | Proposal | Size | Status |
+|---|---|---|---|
+| FR-1 | Server-facing changes: fixed apply order review, owner dry run, apply, record SHA-256 of each installed file with the reviewed commit; handover line "deployed = reviewed commit" (docs/02, skill, handover template; optional hash helper) | M | open |
+| FR-2 | Per target host: co-tenant workloads, resource limits, missing platform tools (architecture template section, architecture-reviewer item); small first run before the full run for server jobs | M | open |
+| FR-3 | Placeholder check: per-line allow marker for literal `{{` in real commands (`check_docs.py`, test, docs/03 §11); skipping code spans is rejected because templates keep placeholders in code spans | M | open |
+| FR-4 | Optional pre-commit hook template running a fast gate subset (docs gate at least) | M | open |
+| FR-5 | Live state of long operations in an ignored working file referenced from "In progress"; the handover changes when a step finishes, not per intermediate state (docs/02, handover template, skill) | M | open |
+| FR-6 | Adoption: a document that starts above its default budget gets a consolidation as the first step after adoption (docs/05, docs/11) | S | open |
+| FR-7 | Operational parameters (limits, priorities, exclude lists) recorded with decider and date in the runbook or config instead of an ADR; ADRs for structural, security, tooling and playbook-deviation decisions (docs/03 §11, decisions template) | M | open |
+| FR-8 | Host permission template (deny-list) for projects that touch servers, opt-out by ADR; separately a docs gate warning for ADRs in status "proposal" older than N days | L / M | open |
+| FR-9 | Fixed question in Phase 8 and the milestone report: "did a mistake repeat? -> lesson or none" (skill, docs/02, report template) | S | open |
+| FR-10 | Backlog expiry: a cell without a valid date currently passes; require at least one date, condition text allowed in addition (`check_docs.py`, test) | M | open |
+| FR-11 | Adversarial reviewer: status and error messages describe what the code or tool really does next (role item 4) | S | open |
+| FR-12 | Operations/infrastructure as a project type in docs/06 (home for FR-1, FR-2, FR-8) | M | open |
+| FR-13 | One owner for the full gate run per diff: the lead or QA runs it once on the final diff; reviewers get the log path; never two full runs in one working tree at once (skill Phase 4/5, docs/02, reviewer and implementer roles, brief templates) | M | open |
+| FR-14 | Named quick profile in `check.py` (cheap gates plus unit tests, reported as a partial run); implementers report and reviews start after it is green; the full gate stays mandatory before commit (reorders Phases 4 to 6) | M | open |
+| FR-15 | `check.py` writes its output to a log file under the out dir and prints the path, so every gate claim names a log the lead can open | M | open |
+| FR-16 | Wording first for changes whose substance is text (prompts, user-facing strings, rules): draft, short review of the text, user decisions, then implementation (skill Phase 2/3, docs/02) | S | open |
+| FR-17 | Single source for rules: role files, glossary and concept docs link to the rule instead of restating it; consolidation step (3) names them; a restated rule is a review finding (docs/02, adversarial reviewer) | M | open |
+| FR-18 | Reviews: the brief names evidence the lead already produced (script and log) for spot checks, without a verdict; re-review covers changed areas only, without a gate run, with a short answer; user decisions surfaced by reviews are asked in one round before the fix round (skill Phase 5/6, brief templates) | S | open |
+| FR-19 | Path-based gate selection while iterating, by project ADR only; the full run before commit stays mandatory (docs/08 note) | S | open |
+
 ## Maintenance of the playbook
 
 1. Lesson first in the project (`docs/lessons.md`). If it recurs in **two projects** or was expensive, it is generalized here.
