@@ -73,7 +73,8 @@ See the [adoption guide](docs/05-existing-project.md) and the
 
 ### Upgrade an adopted project
 
-Ask `gate-run` to assess a playbook upgrade to a selected upstream commit or tag. It compares the
+Update the plugin and start a fresh session first, so the loaded skill matches the target.
+Then ask `gate-run` to assess a playbook upgrade to a selected upstream commit or tag. It compares the
 project's working files with their recorded bases and the target templates, then presents changes
 for approval. The [upgrade guide](docs/11-upgrading.md) covers older projects without a manifest
 and a shell workflow for either host.

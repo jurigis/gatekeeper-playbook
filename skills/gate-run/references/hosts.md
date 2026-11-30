@@ -13,6 +13,7 @@ Project paths below are relative to the target repository root, not this install
 | Generic delegation | Agent tool; Explore, Plan, general-purpose as available | available collaboration tools; explorer, worker or default as available |
 | Continue agent | SendMessage/resume as available | follow-up/message/resume tool exposed by the current client |
 | Ask a question | AskUserQuestion if available | available question tool or normal conversation |
+| Update the playbook before an upgrade | `/plugin marketplace update`, then `/plugin update` (and `/reload-plugins` where available), then a fresh session; commands as reported from the field, not verified here | export a new bundle, replace the whole skill folder, then a fresh session |
 
 Codex adapters inherit the parent model unless the target project explicitly configures one. Select
 supported models per role using the dated project model table; Claude model aliases do not map to Codex

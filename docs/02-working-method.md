@@ -250,13 +250,18 @@ first and commit the change afterwards. A full consolidation stays separate. It 
   recorded in `docs/architecture.md` or `PROJECT_RULES.md` (ask the user, one recommendation each; references still
   resolve because the archive counts); (3) replace duplicated numbers and rules by a link to their single source; (4) move handover history to
   `docs/handover-archive.md`, finished plans and done backlog items to `docs/archive/<milestone>/`; (5) remove lessons that now live as a rule
-  or gate, naming that rule or gate in the report; (6) reconcile the IT concept with the decision log (at milestone end this is
+  or gate, naming that rule or gate in the report; for (3) and (5) the report pairs **each clause** of the removed text with the
+  rule, gate or source text that covers it; a clause without cover is kept in the document [new]; (6) reconcile the IT concept with the decision log (at milestone end this is
   the IT-concept re-check).
-- **Verify:** `check_docs.py` and the full gate.
-- **Review:** adversarial review only (overrides the M row for consolidation), checking meaning preservation: text the plan lists as moved is verbatim in the archive, deletions are named in the report, a sample of doc statements against code. Architecture review only when `architecture.md` content changes beyond moving text. No new role.
+- **Verify:** `check_docs.py` and the full gate. Where the project has the optional helper `check_moved.py` [new], run it on
+  the consolidation diff: it lists every removed line of an active document that appears nowhere else verbatim (not in an
+  archive, not moved within the active documents). It exits 1 whenever text was condensed, so it is evidence, not a pass/fail
+  gate: the report names each listed line as condensed, covered (with its clause cover) or deleted on purpose.
+- **Review:** adversarial review only (overrides the M row for consolidation), checking meaning preservation: text the plan lists as moved is verbatim in the archive (the `check_moved.py` output, where available, is evidence), deletions are named in the report with the clause-by-clause cover of (3) and (5), a sample of doc statements against code. Architecture review only when `architecture.md` content changes beyond moving text. No new role.
 - **Report:** sizes before and after, open status questions. Then commit and run the cold-start test.
 
-*How to verify:* budget gate (S) plus review of the consolidation diff (R).
+*How to verify:* budget gate (S) plus review of the consolidation diff and the clause cover (R), with the `check_moved.py`
+list as evidence where the project has it [new].
 
 ### IT concept as a living document [new]
 

@@ -18,6 +18,7 @@
 | `scripts/check.py` | `scripts/check.py` | the one gate command (`{{CHECK_COMMAND}}` = `python scripts/check.py`): edit the `STEPS` list, mark unwired gates with `skip`; same call locally and in CI |
 | `scripts/pre-commit` | `scripts/hooks/pre-commit` | optional [new] git hook: runs the quick profile (`check.py --quick`) before each commit; install steps in its header |
 | `scripts/check_docs.py` | `scripts/check_docs.py` | docs gate (placeholders, links, quoted paths, byte budgets per core doc, ADR checks, lessons length, backlog expiry); add it as step `docs` in `scripts/check.py` |
+| `scripts/check_moved.py` | `scripts/check_moved.py` | optional [new] consolidation helper: lists removed document lines not moved verbatim to an archive; uses `check_docs.py` settings; run on the consolidation diff, not a gate step |
 | `scripts/check_openspec.py` | `scripts/check_openspec.py` | for projects using OpenSpec with a local npm installation; enable the matching step in the project check and restore the locked CLI in CI. See the [OpenSpec guide](../docs/10-openspec.md). |
 | `ci/github-actions-check.yml` | `.github/workflows/check.yml` | CI: runs `python scripts/check.py` on every push and pull request; set up your stack (see CONFIGURE comments); GitHub Actions only, other CI systems call the same command |
 | `briefs.md` | keep in the playbook or copy to `docs/briefs.md` | used by the lead for agent briefs |

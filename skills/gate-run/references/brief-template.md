@@ -35,6 +35,8 @@ for unnecessary complexity or patterns. Formatter/linter own mechanical style.
 Return findings ranked by severity with file:line, a concrete failure scenario each, and a
 standard/evidence and verdict per finding (confirmed / plausible). Separate required fixes from
 optional suggestions. No fixes, no praise.
+The handover's "In progress" entry is written before the step and cleared before the commit, so
+depending on when you review, the diff may or may not show it; neither is a finding by itself.
 ```
 
 ## Architecture review brief (read-only)

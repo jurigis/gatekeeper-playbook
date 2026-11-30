@@ -267,10 +267,152 @@ class GateTests(unittest.TestCase):
         self.assertIn('no step in STEPS is marked "quick": True', output)
         self.assertEqual(calls, 0)
 
+    DOCKER = [{"name": "docker", "command": "docker info", "hint": "start the Docker daemon"}]
+    NEEDS_STEPS = [
+        {"name": "lint", "command": "lint", "quick": True},
+        {"name": "itest", "command": "itest", "needs": ["docker"]},
+    ]
+
+    def test_failed_preflight_runs_no_step(self):
+        with patch.object(check, "PREFLIGHT", self.DOCKER):
+            code, output, calls = self.run_gate(self.NEEDS_STEPS, result=(1, "", ""))
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, 1)  # only the preflight command
+        self.assertIn("preflight docker failed (exit 1; needed by itest): start the Docker daemon", output)
+        self.assertIn("NOT RUN: environment not ready: docker", self.log_text)
+        self.assertNotIn("=== lint", output)
+
+    def test_passed_preflight_runs_steps(self):
+        with patch.object(check, "PREFLIGHT", self.DOCKER):
+            code, output, calls = self.run_gate(self.NEEDS_STEPS)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, 3)
+        self.assertIn("=== preflight docker: docker info", output)
+        self.assertIn("all gates passed", output)
+
+    def test_preflight_runs_only_for_selected_steps(self):
+        with patch.object(check, "PREFLIGHT", self.DOCKER):
+            code, output, calls = self.run_gate(self.NEEDS_STEPS, ["--quick"], result=(0, "", ""))
+            self.assertEqual((code, calls), (0, 1))
+            self.assertNotIn("preflight", output)
+            skipped = [self.NEEDS_STEPS[0], {**self.NEEDS_STEPS[1], "skip": "not wired"}]
+            code, output, calls = self.run_gate(skipped)
+            self.assertEqual(calls, 1)
+            self.assertNotIn("preflight", output)
+
+    def test_preflight_timeout_and_two_failures_are_reported(self):
+        checks = self.DOCKER + [{"name": "db", "command": "pg_isready", "timeout": 5}]
+        steps = [{"name": "itest", "command": "itest", "needs": ["docker", "db"]},
+                 {"name": "e2e", "command": "e2e", "needs": ["db"], "skip": "not wired"}]
+        with patch.object(check, "PREFLIGHT", checks):
+            code, output, calls = self.run_gate(steps, ["--only", "itest", "--only", "e2e"], result=(None, "", ""))
+        self.assertEqual((code, calls), (1, 2))
+        self.assertIn("preflight docker failed (timeout after 60s; needed by itest)", output)
+        self.assertIn("preflight db failed (timeout after 5s; needed by itest)", output)
+        self.assertIn("environment not ready: docker, db", output)
+
+    def test_invalid_preflight_is_config_error(self):
+        for checks in ([{"command": "docker info"}], ["docker"], [{"name": "docker", "command": ["docker"]}],
+                       self.DOCKER + self.DOCKER):
+            with self.subTest(checks=checks), patch.object(check, "PREFLIGHT", checks):
+                code, output, calls = self.run_gate([{"name": "test", "command": "test"}])
+                self.assertEqual((code, calls), (2, 0), output)
+                self.assertIn("configuration error", output)
+
+    def test_unknown_need_is_config_error(self):
+        for needs in (["database"], "docker"):
+            with self.subTest(needs=needs), patch.object(check, "PREFLIGHT", self.DOCKER):
+                code, output, calls = self.run_gate([{"name": "itest", "command": "itest", "needs": needs}])
+                self.assertEqual((code, calls), (2, 0))
+                self.assertIn("use a list of PREFLIGHT names", output)
+
     def test_list_quick_lists_only_quick_steps(self):
         code, output, _ = self.run_gate(self.QUICK_STEPS, ["--list", "--quick"])
         self.assertEqual(code, 0)
         self.assertEqual([line.split()[0] for line in output.splitlines()], ["lint", "test"])
+
+
+class CheckMovedTests(unittest.TestCase):
+    HANDOVER = "# Handover\n\n## State\n\nM1 done.\n\n## History\n\n- 2026-01-02: shipped the importer.\n- 2026-01-03: fixed the export.\n"
+    LESSONS = "# Lessons\n\n- Run the quick profile before review, and name its log.\n"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "--quiet")
+        self.write("docs/handover.md", self.HANDOVER)
+        self.write("docs/lessons.md", self.LESSONS)
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                 "-c", "core.hooksPath=.git/no-hooks", "commit", "--quiet", "-m", "base")
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "core.autocrlf=false", *args], cwd=self.root, check=True,
+                       capture_output=True, timeout=60)
+
+    def write(self, path, text):
+        destination = self.root / path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(text, encoding="utf-8", newline="\n")
+
+    def run_helper(self, *args):
+        result = subprocess.run([sys.executable, "-B", str(TEMPLATES / "check_moved.py"), *args], cwd=self.root,
+                                capture_output=True, encoding="utf-8", timeout=60)
+        return result.returncode, result.stdout + result.stderr
+
+    def move_history(self):
+        self.write("docs/handover.md", "# Handover\n\n## State\n\nM1 done.\n")
+        self.write("docs/handover-archive.md", "# Handover archive\n\n## History\n\n"
+                                               "- 2026-01-02: shipped the importer.\n- 2026-01-03: fixed the export.\n")
+
+    def test_verbatim_move_to_untracked_archive_passes(self):
+        self.move_history()
+        code, output = self.run_helper()
+        self.assertEqual(code, 0, output)
+        self.assertIn("moved verbatim to an archive: 3 line(s)", output)
+
+    def test_lost_and_condensed_lines_are_listed(self):
+        self.move_history()
+        self.write("docs/handover-archive.md", "# Handover archive\n\n## History\n\n- 2026-01-02: shipped the importer\n")
+        self.write("docs/lessons.md", "# Lessons\n")
+        self.git("add", "docs/handover-archive.md")  # a staged archive counts like an untracked one
+        code, output = self.run_helper()
+        self.assertEqual(code, 1, output)
+        self.assertIn("docs/handover.md:9: - 2026-01-02: shipped the importer.", output)
+        self.assertIn("docs/handover.md:10: - 2026-01-03: fixed the export.", output)
+        self.assertIn("docs/lessons.md:3: - Run the quick profile", output)
+        self.assertIn("3 removed line(s) not archived", output)
+
+    def test_move_within_active_documents_is_not_listed(self):
+        self.write("docs/lessons.md", "# Lessons\n")
+        self.write("docs/roadmap.md", "# Roadmap\n\n- Run the quick profile before review, and name its log.\n")
+        code, output = self.run_helper()
+        self.assertEqual(code, 0, output)
+        self.assertIn("moved within active documents: 1 line(s)", output)
+
+    def test_spaces_deleted_files_and_diff_prefix_settings_are_handled(self):
+        self.write("docs/my notes.md", "# Notes\n\n- Keep the importer idempotent.\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                 "-c", "core.hooksPath=.git/no-hooks", "commit", "--quiet", "-m", "notes")
+        (self.root / "docs/my notes.md").unlink()
+        self.write("docs/lessons.md", "# Lessons\r\n")
+        for setting in ("diff.noprefix", "diff.mnemonicPrefix"):
+            self.git("config", setting, "true")
+        code, output = self.run_helper("--base", "HEAD")
+        self.assertEqual(code, 1, output)
+        self.assertIn("docs/my notes.md:3: - Keep the importer idempotent.", output)
+        self.assertIn("docs/lessons.md:3: - Run the quick profile", output)
+        self.assertIn("docs/my notes.md:1: # Notes", output)
+        self.assertNotIn("docs/lessons.md:1:", output)  # only the line ending changed (CRLF)
+        self.assertIn("3 removed line(s) not archived", output)
+        code, output = self.run_helper("--base", "HEAD~1")  # the notes file did not exist at the older base
+        self.assertNotIn("my notes", output)
+
+    def test_invalid_base_is_an_error(self):
+        code, output = self.run_helper("--base", "no-such-ref")
+        self.assertEqual(code, 2, output)
 
 
 class GateShellLogTests(unittest.TestCase):

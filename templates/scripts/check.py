@@ -31,6 +31,8 @@ Rules this script enforces:
   - Quick profile [new]: --quick runs only the steps marked "quick": True, in STEPS order, for feedback while
     working. It is labelled a partial run; the full gate still runs once on the final diff before commit.
     --quick without any quick step is a configuration error, and --quick cannot be combined with --only.
+  - Preflight [new]: a service a selected step "needs" (PREFLIGHT, e.g. a Docker daemon) is checked before the
+    first step; if it is not available, no step runs and the run exits 1 with "environment not ready" and a hint.
   - Steps run from the project root, in order, in a POSIX shell (see gate_shell.py: /bin/sh on Linux and macOS, Git for
     Windows sh on Windows, override with GATE_SHELL). They get the env var GATE_OUT_DIR for build output.
 """
@@ -52,8 +54,9 @@ import gate_shell  # scripts/gate_shell.py: same POSIX shell on Linux, macOS and
 #   timeout  optional: seconds, default DEFAULT_TIMEOUT
 #   quick    optional [new]: True puts the step into the quick profile (--quick). Quick = cheap, offline gates
 #            plus unit tests (format, lint, types, arch, unit tests, docs; ratchet only if all its metrics are
-#            cheap); never build, e2e, audit, scans or steps that download tools at run time. Quick = feedback,
-#            not a substitute for the full gate.
+#            cheap); never build, e2e, audit, scans or steps that download tools at run time. Mark steps from
+#            the measured seconds in a full run's summary (cold cache too), not from assumptions (docs/08).
+#            Quick = feedback, not a substitute for the full gate.
 #
 # Ready-made, verified blocks for Node/TypeScript, Python, Java/Kotlin and Go: docs/08-tooling-by-stack.md.
 # The entries below are placeholders; replace them with your stack's tools and delete what does not apply.
@@ -76,6 +79,17 @@ STEPS = [
 ]
 DEFAULT_TIMEOUT = 900
 DEFAULT_OUT_DIR = "tmp/gate"
+# Preflight [new]: services or daemons the steps need (a Docker daemon, a database, an emulator). Before any
+# step runs, each preflight that a selected step names in its "needs" list is checked; if one fails, no step
+# runs, the hint is printed and the run exits 1 ("environment not ready"), instead of failing mid-run.
+#   name     key used in a step's "needs", e.g. {"name": "itest", "command": "...", "needs": ["docker"]}
+#   command  shell command; non-zero exit = not available. Keep it fast and read-only.
+#   hint     what to do, printed when the check fails
+#   timeout  optional: seconds, default PREFLIGHT_TIMEOUT
+PREFLIGHT = [
+    # {"name": "docker", "command": "docker info", "hint": "start the Docker daemon (Docker Desktop on Windows/macOS)"},
+]
+PREFLIGHT_TIMEOUT = 60
 # ---------------------------------------------------------------------------------------------
 
 
@@ -97,6 +111,20 @@ def validate():
             config_error(f"step '{step['name']}' still contains an unreplaced placeholder: {step['command']}")
         if not isinstance(step.get("quick", False), bool):
             config_error(f"step '{step['name']}' has a non-boolean \"quick\" value: {step['quick']!r}")
+    for check in PREFLIGHT:
+        if (not isinstance(check, dict) or not isinstance(check.get("name"), str) or not check["name"]
+                or not isinstance(check.get("command"), str) or not check["command"].strip()
+                or "{{" in check["command"]):
+            config_error(f"invalid PREFLIGHT entry {check!r}: needs a \"name\" and a \"command\" "
+                         "(string, no placeholder)")
+    checks = [p["name"] for p in PREFLIGHT]
+    if len(set(checks)) != len(checks):
+        config_error("duplicate names in PREFLIGHT")
+    for step in STEPS:
+        needs = step.get("needs", [])
+        if not isinstance(needs, list) or any(n not in checks for n in needs):
+            config_error(f"step '{step['name']}' has \"needs\" {needs!r}; use a list of PREFLIGHT names: "
+                         f"{', '.join(checks) or '(none defined)'}")
 
 
 class Echo:
@@ -168,11 +196,34 @@ def select_steps(args):
     return [s for s in STEPS if not args.only or s["name"] in args.only]
 
 
+def preflight(steps, env, say, log_path):
+    """Check the services the selected, non-skipped steps need. Return False if one is not available."""
+    active = [s for s in steps if "skip" not in s]
+    needed = {n for s in active for n in s.get("needs", [])}
+    missing = []
+    for check in (p for p in PREFLIGHT if p["name"] in needed):
+        say(f"\n=== preflight {check['name']}: {check['command']}")
+        timeout = check.get("timeout", PREFLIGHT_TIMEOUT)
+        code, _, _ = gate_shell.run(check["command"], timeout, env=env, log_path=log_path)
+        if code != 0:
+            missing.append((check, f"timeout after {timeout}s" if code is None else f"exit {code}"))
+    for check, reason in missing:
+        users = ", ".join(s["name"] for s in active if check["name"] in s.get("needs", []))
+        say(f"check: preflight {check['name']} failed ({reason}; needed by {users}): "
+            f"{check.get('hint', 'see its output above')}")
+    if missing:
+        say(f"check: NOT RUN: environment not ready: {', '.join(c['name'] for c, _ in missing)}; no step was run")
+        say(f"check: full output in {log_path.as_posix()}")
+    return not missing
+
+
 def run_steps(steps, args, say, log_path):
     """Run the steps, write the summary and return the exit code."""
     say(f"check: log: {log_path.as_posix()}")
     say(f"check: shell: {gate_shell.describe()}")
     env = dict(os.environ, GATE_OUT_DIR=args.out_dir)
+    if not preflight(steps, env, say, log_path):
+        return 1
 
     results = []
     for step in steps:

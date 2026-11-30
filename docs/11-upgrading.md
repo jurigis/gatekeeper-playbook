@@ -4,6 +4,30 @@ Use this workflow when a project has already copied playbook templates. Claude C
 shell use the same assessment. Updating a plugin or replacing a skill bundle supplies newer
 playbook resources. Upgrade the project's files as a separate, reviewed change.
 
+## Upgrade in order [new]
+
+1. **Check the loaded playbook.** Compare the newest changelog entry of the resolved playbook (the root
+   next to the loaded skill, [07](07-status-and-gaps.md#changelog)) with the target's version (its `plugin.json`
+   in the upstream checkout, also for a target commit between releases); an installed plugin also shows
+   its version in `plugin.json`. An older loaded version means the session runs the older skill and reads
+   the older guide, even when the target checkout is newer. A newer loaded version may describe features
+   the target lacks: follow the target's upgrade notes.
+2. **Update first, then start a fresh session.** Update the plugin or replace the skill bundle (host
+   commands in the skill's `references/hosts.md`), then start a new session so the loaded skill and
+   playbook match the target. Do not assess or apply an upgrade with an older skill loaded, and do not
+   update the plugin in the middle of an upgrade session.
+3. **Resolve provenance:** existing manifest entries, or bases recovered as in
+   [Recover a legacy base](#recover-a-legacy-base) and [Split provenance](#split-provenance-new).
+4. **Assess read-only** ([Assess before editing](#assess-before-editing)).
+5. **Ask once:** present the proposed diff and all outstanding owner decisions together, each with a
+   recommendation.
+6. **Apply after approval** through the normal gates and reviews
+   ([Apply and verify after approval](#apply-and-verify-after-approval)): an ADR for deliberate
+   deviations, updated `docs/playbook-adoption.json` entries, `DOC_BUDGETS` and the release's upgrade notes below.
+
+*How to verify:* the assessment presented to the owner names the loaded playbook version and the
+target; review checks that they match (weak gate).
+
 ## Record adoption
 
 Commit `docs/playbook-adoption.json` with the adopted files. Create one entry for each copied template
@@ -97,6 +121,25 @@ Pass the same ref as the target and base for newly adopted files to get their in
 python -B /path/to/scripts/playbook_upgrade.py --upstream /path/to/playbook-checkout --target TARGET_REF --entry scripts/check.py templates/scripts/check.py BASE_REF
 ```
 
+## Split provenance [new]
+
+A recorded or recovered base can be a commit of an earlier playbook repository whose history the
+current upstream does not contain. The helper needs the base and the target only as commits in the
+`--upstream` checkout; they need no shared history. Do not hand-merge the two trees into a scratch
+checkout. Fetch all branches and tags of the earlier repository (a local clone or its URL) into a
+separate namespace of the playbook checkout instead:
+
+```sh
+git -C /path/to/playbook-checkout fetch --no-tags /path/to/earlier-playbook-repository "+refs/heads/*:refs/earlier/heads/*" "+refs/tags/*:refs/earlier/tags/*"
+```
+
+Manifest entries and `--entry` then resolve bases from that history, and the recorded `base_sha256`
+still confirms each base. `--find-base` searches only the target's history: for a base in the
+fetched history, list candidates with `git -C /path/to/playbook-checkout log --glob=refs/earlier -- templates/PATH`
+and compare hashes as above, then pass the confirmed commit with `--entry`. If the earlier repository kept
+the template under another path, the helper cannot use that base: compare manually ([Manual fallback](#manual-fallback)). After acceptance the target
+entries record target commits, so later upgrades no longer need the earlier history.
+
 ## Apply and verify after approval
 
 Recheck the preview if the affected project files changed during review. Apply the selected changes
@@ -114,10 +157,17 @@ per line with the marker `placeholder-check: allow`. `check.py` writes `<out-dir
 Upgrade `check.py` and `gate_shell.py` together: the new `check.py` calls `gate_shell.run(..., log_path=...)`.
 Since 0.7.0: the quick profile [new] (`check.py --quick`) runs only steps marked `"quick": True`. The `CONFIGURE` block of
 `check.py` is project-owned, so an upgrade does not mark steps: mark the cheap gates and unit tests in the
-project's `STEPS` yourself ([08](08-tooling-by-stack.md) shows which). `--quick` without a marked step is a
+project's `STEPS` yourself ([08](08-tooling-by-stack.md) shows which), choosing them from the step durations
+of a measured full run (08, item 5), not from assumptions. `--quick` without a marked step is a
 configuration error (exit 2). A quick run writes `<out-dir>/check-quick.log`; ignore it like `check.log`. Upgrade the role files, briefs
 and `PROJECT_RULES.md` together with `check.py`; until the project marks quick steps, it counts as a
 project without a quick profile (full gate in phase 4).
+
+Since 0.8.0 [new]: `check.py` has a `PREFLIGHT` list and an optional `"needs"` key per step at the end of its
+`CONFIGURE` block; an upgraded copy without them merges in the empty list. Add a check for each service the project's
+steps need (e.g. `docker info`) and name it in those steps ([08](08-tooling-by-stack.md), item 6). The optional
+`check_moved.py` (consolidation helper) imports `check_docs.py`; copy both into the same folder and track it in the
+manifest like other templates.
 
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.

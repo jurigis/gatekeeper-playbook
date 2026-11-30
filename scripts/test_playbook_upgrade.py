@@ -22,17 +22,21 @@ RULES_BASE = "rules-base"
 TARGET = "target"
 
 
+def fixture_git(root, *args):
+    subprocess.run(
+        ["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
+         "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+         "-c", "tag.gpgsign=false", "-c", "core.hooksPath=.git/no-hooks", *args],
+        cwd=root, check=True, capture_output=True, timeout=60,
+    )
+
+
 def build_upstream(root):
     """Create a playbook-like repository: base snapshot, an unrelated commit, then the target."""
     snapshots = json.loads(SNAPSHOTS.read_text(encoding="utf-8"))
 
     def git(*args):
-        subprocess.run(
-            ["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
-             "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-             "-c", "tag.gpgsign=false", "-c", "core.hooksPath=.git/no-hooks", *args],
-            cwd=root, check=True, capture_output=True, timeout=60,
-        )
+        fixture_git(root, *args)
 
     def write(files):
         for path, text in files.items():
@@ -217,6 +221,37 @@ class PlaybookUpgradeTests(unittest.TestCase):
         self.assertIn("exact content match to project addition", result)
         self.assertIn("proposal / open: confirm the base commit", result)
         self.assertIn("proposal / open: no exact match", result)
+
+    def test_base_from_unrelated_fetched_history_resolves(self):
+        """docs/11 "Split provenance": a base from an earlier repository works once its history is fetched."""
+        path, source = "scripts/gate_shell.py", "templates/scripts/gate_shell.py"
+        legacy_text = "# Earlier repository copy.\n" + self.template(path, GATE_BASE)
+        with tempfile.TemporaryDirectory() as directory:
+            upstream, earlier = Path(directory) / "upstream", Path(directory) / "earlier"
+            upstream.mkdir()
+            earlier.mkdir()
+            build_upstream(upstream)
+            fixture_git(earlier, "init", "--quiet")
+            (earlier / "templates/scripts").mkdir(parents=True)
+            (earlier / source).write_bytes(legacy_text.encode("utf-8"))
+            fixture_git(earlier, "add", "--all")
+            fixture_git(earlier, "commit", "--quiet", "-m", "earlier")
+            base = upgrade.commit(earlier, "HEAD")
+            self.write(path, legacy_text + "# Local edit.\n")
+
+            def report(*args, expected=0):
+                return self.run_command(sys.executable, "-B", str(ROOT / "scripts/playbook_upgrade.py"),
+                                        "--upstream", str(upstream), "--target", TARGET, *args, expected=expected)
+
+            report("--entry", path, source, base, expected=1)  # base unknown before the fetch
+            fixture_git(upstream, "fetch", "--quiet", "--no-tags", str(earlier),  # the refspec docs/11 shows
+                        "+refs/heads/*:refs/earlier/heads/*", "+refs/tags/*:refs/earlier/tags/*")
+            self.manifest([upgrade.entry(path, source, base, legacy_text.encode("utf-8"))])
+            result = report()
+            self.assertIn("adapted copy", result)
+            target_entry = json.loads(re.search(r"target entry \(after acceptance\): (.+)", result)[1])
+            self.assertEqual(target_entry["base_commit"], upgrade.commit(upstream, TARGET))
+            self.assertIn("no exact match", report("--find-base", path, source))
 
     def test_invalid_record_fails_and_missing_project_file_needs_review(self):
         path = "scripts/check.py"
