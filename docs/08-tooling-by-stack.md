@@ -22,6 +22,13 @@ line is the value ([`templates/scripts/check.py`](../templates/scripts/check.py)
    `check.py` from CI ([`templates/ci/github-actions-check.yml`](../templates/ci/github-actions-check.yml)).
 4. Gates you cannot wire up yet stay in `STEPS` with `"skip": "<reason>"`, so they show up as SKIPPED.
    Any skipped gate makes the run INCOMPLETE (exit 1); remove gates that do not apply from `STEPS`.
+5. **Quick profile [new]:** steps marked `"quick": True` form the profile that `check.py --quick` runs for feedback
+   while working; it writes `check-quick.log` and is a partial run, not the full gate. Quick = cheap, offline gates
+   plus unit tests (format, lint, types, arch, unit tests, docs; ratchet only if all its metrics are cheap); never
+   build, e2e, audit, scans or steps that download tools at run time (such as `npx --yes jscpd@...`). The optional
+   hook [`templates/scripts/pre-commit`](../templates/scripts/pre-commit) runs the quick profile before each commit.
+   The quick marks in the stack blocks below are [new]: the Docker verification ran the full step lists, not a
+   quick profile.
 
 ## Overview: gate to tool
 

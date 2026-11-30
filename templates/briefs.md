@@ -18,7 +18,9 @@ New patterns/abstractions: <report problem, simpler alternative and trade-off; s
 Do NOT: touch <areas/files owned by other agents>, commit, change decisions, add features beyond the criteria,
         build into shared output directories (use <own dir>).
 Tests: <what to add; bugfix = failing test first; failure paths for new boundaries>
-Verify with: <exact commands>
+Verify with: <quick profile, e.g. {{CHECK_COMMAND}} --quick --out-dir <own dir>; without a quick profile
+             the full gate with --out-dir <own dir>; extra commands>
+Report only when that run is green; name its log path.
 For each check: read the full output. Give command, exit status, result and log location.
 For failures: include the diagnostic and smallest verified reproduction, or mark reproduction pending.
 Return: changed files, checks run or skipped, open questions, follow-ups noticed
@@ -30,6 +32,7 @@ Return: changed files, checks run or skipped, open questions, follow-ups noticed
 
 ```
 Review <diff / files>. You are read-only; never change files or run state-changing git commands.
+Gate log: <path>. Do not run the full gate.
 Read PROJECT_RULES.md and docs/lessons.md first, then only what the diff touches.
 For an OpenSpec change, trace each affected scenario to the diff and a test or recorded manual result.
 Attack, do not confirm: find bugs, regressions, contradictions with <docs>, missing tests,
@@ -44,7 +47,9 @@ List checked areas; "checked, no finding" only if there are none. No fixes, no p
 ## Architecture review brief (read-only)
 
 ```
-Review <diff> against docs/architecture.md and the checklist in your role file. Report: module-boundary
+Review <diff> against docs/architecture.md and the checklist in your role file.
+Gate log: <path>. Do not run the full gate. Read the architecture/ratchet results in that log; report missing ones as not verified.
+Report: module-boundary
 violations, new/changed interfaces without validation, contract test or ADR, naming vs glossary, duplication,
 patches/flags without expiry, swallowed errors, dependencies without tested fallback, performance risks at
 10x/100x data, docs that no longer match the code. Check new patterns/abstractions against the stated

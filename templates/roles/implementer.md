@@ -17,7 +17,9 @@ they are binding. Then read the architecture, glossary and source sections named
 - Tests with the code. Bugfix: failing test first. Failure paths of new boundaries are required cases.
 - Refactor only what the brief names (touched module, behaviour-preserving). Anything else: list it as a follow-up.
 - Use your own build/output directory if the brief names one. Never run state-changing git commands; the lead commits.
-- Run `{{CHECK_COMMAND}}` before you report.
+- Run the check command the brief names: the quick profile (`{{CHECK_COMMAND}} --quick --out-dir <own dir>`),
+  or without one the full gate with your own out dir. Report only when it is green, naming its log path
+  (playbook `docs/02`, "When the gate runs").
 
 ## Design self-check [new]
 

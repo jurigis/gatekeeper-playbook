@@ -86,20 +86,25 @@ a regression test. A behaviour-preserving refactor or typo can follow the regula
 - Parallelize only independent work (different files/areas). Resume an interrupted agent using the host's continuation tool when available.
 - Bugfix: failing test first, then the minimal fix. Feature: tests with the code, not after. No drive-by refactors: refactoring is planned in Phase 2, limited to the touched module, behaviour-preserving and committed separately before the feature (playbook `docs/02`); anything wider goes to the backlog as a follow-up.
 - For an S task the lead may edit directly. Report who implemented the change and who checked it.
+- The implementer runs the check command the brief names: the project's quick profile
+  (`<check> --quick --out-dir <own dir>`), or without one the full gate with its own out dir. It reports
+  only when that run is green, naming the log path. Gate timing: playbook `docs/02`, "When the gate runs".
 - **Design quality [new]:** the implementer applies project conventions and performs a diff self-check.
   New patterns/abstractions need a named problem, simpler alternative and trade-off in the report;
   structural changes need an ADR and approval. See playbook `docs/03`, "Design quality and patterns".
 
 ## Phase 4: Verify (objective gate, before any review)
 
-Run the project's full check yourself or via a QA agent: tests, typecheck, lint, build, plus project-specific checks (content validation, bundle budget, update/migration test, offline). Read the full output. In the handoff, give the command, exit status, observed result and full log location. For failures add the relevant diagnostic and smallest verified reproduction, or say reproduction is pending. The lead checks the log. If red: fix, do not review a red build. A docs budget warning means proposing a consolidation at the next safe point (after the current commit), not mixing it into the current change. A budget failure caused by the current change follows `docs/02` "Consolidation" (handover, decisions, backlog: move history verbatim in the same commit; otherwise consolidate first). For UI work also look at it in a real browser/emulator at phone and desktop sizes when the project has tooling for that.
+Before any review the quick profile is green and the lead has read its log (or runs `--quick` itself). A project without a quick profile runs the full gate here with the implementer's own out dir; if the diff does not change afterwards (no fix, no doc update), that run is the final full run. Size S has no independent reviews: the quick profile is optional; the lead checks the diff in Phase 5, then the full gate runs once on the final diff (Phase 6). Read the full output. In the handoff, give the command, exit status, observed result and full log location. For failures add the relevant diagnostic and smallest verified reproduction, or say reproduction is pending. The lead checks the log. If red: fix, never review a red build. A docs budget warning means proposing a consolidation at the next safe point (after the current commit), not mixing it into the current change. A budget failure caused by the current change follows `docs/02` "Consolidation" (handover, decisions, backlog: move history verbatim in the same commit; otherwise consolidate first). For UI work also look at it in a real browser/emulator at phone and desktop sizes when the project has tooling for that.
 
 ## Phase 5: Review the diff
 
 For S, the lead may check the diff against the acceptance criteria. For M/L, send independent reviews
-in parallel. Give reviewers the diff, files and criteria.
+in parallel. Give reviewers the diff, files, criteria and the gate-log path (reviewer briefs in
+`references/brief-template.md`). Reviewers never run the full gate; read-only commands are fine.
 
-For an OpenSpec change, include its validation output and the project check results. Trace each
+For an OpenSpec change, include its validation output and the gate log (quick profile, or the fallback
+full run). Trace each
 changed scenario to implementation and a test or recorded manual result. Report missing evidence.
 
 | Change touches | Reviewer (project role, else generic) |
@@ -121,7 +126,7 @@ criteria independently, without the implementer's self-assessment or the lead's 
 
 ## Phase 6: Fix findings
 
-Triage each finding: confirmed -> fix; disputed -> verify against code before deciding; out of scope -> backlog. Re-run Phase 4. Re-run a reviewer only on the areas that changed. Add a lesson to the project's lessons file if the same mistake appears twice.
+Triage each finding: confirmed -> fix; disputed -> verify against code before deciding; out of scope -> backlog. Re-run the quick profile; re-review only the changed areas, without a full run. Write the Phase 8 docs (handover, decisions, backlog, lessons, changelog) now: they are part of the final diff. Then run the **full gate once on the final diff** (tests, typecheck, lint, build, plus project-specific checks such as content validation, bundle budget, update/migration test, offline): one owner (lead or QA agent), never two full runs at the same time in one working tree, before the Phase 7 report. Full run red: fix, quick again, re-review changed areas, full run again. Any later change to the diff (OpenSpec archive, a QA-added test, a fix) needs another full run. Add a lesson to the project's lessons file if the same mistake appears twice.
 
 ## Phase 7: Report and approval gate
 
@@ -132,10 +137,11 @@ Wait for human approval for L work, at every milestone and before releases or ou
 ## Phase 8: Commit and hand over
 
 - After the project checks, review, fixes and applicable approval, archive the completed OpenSpec
-  change, inspect the resulting spec diff and rerun the full project check before committing.
+  change, inspect the resulting spec diff and rerun the full project check before committing (the
+  archive changes the diff, so this second full run is required).
   Update the handover link. For unfinished work, keep the active ID and next task.
+- The project's handover/status doc (current state only), roadmap/backlog, and docs for decisions that changed are updated before the final full run in Phase 6; the commit comes after. Next session must be able to continue from the docs alone.
 - Commit only as the project allows (usually the lead only). Small, thematic commits, message style from `git log`. Never commit secrets or generated/ignored assets. Never skip hooks.
-- Update the project's handover/status doc (current state only), roadmap/backlog, and docs for decisions that changed. Next session must be able to continue from the docs alone.
 - Deploy/release steps only on explicit request, with their own pre-flight checks from the project docs.
 - **Session and model hint (playbook 02, "Session and model for the lead"):** after the commit, when the handover is current and "In progress" is empty, say in one line if a fresh session makes sense (long context, topic change, about every 2-3 steps) and why. Before security/privacy or lasting architecture decisions, suggest the strongest model tier; for mechanical routine, a cheaper one. Name the reason, leave the choice to the user, never interrupt a running step. Use the project's model table (`docs/lessons.md`, with its check date) for current model names; if it is older than a new model family, say so.
 

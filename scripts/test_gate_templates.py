@@ -5,6 +5,7 @@ Run from the repository root: python -B scripts/test_gate_templates.py
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -92,9 +93,11 @@ class RatchetTests(unittest.TestCase):
 
 
 class GateTests(unittest.TestCase):
-    def run_gate(self, steps, arguments=(), result=(0, "", "")):
+    def run_gate(self, steps, arguments=(), result=(0, "", ""), existing_logs=None):
         output = io.StringIO()
         with tempfile.TemporaryDirectory() as directory:
+            for log_name, text in (existing_logs or {}).items():
+                (Path(directory) / log_name).write_text(text, encoding="utf-8")
             argv = ["check.py", "--out-dir", directory] + list(arguments)
             with patch.object(check, "STEPS", steps), patch.object(sys, "argv", argv):
                 with patch.object(check.gate_shell, "describe", return_value="test shell"):
@@ -105,8 +108,12 @@ class GateTests(unittest.TestCase):
                                 check.main()
                             except SystemExit as error:
                                 code = error.code
-                        name = "check-partial.log" if "--only" in arguments else "check.log"
-                        self.log_text = (Path(directory) / name).read_text(encoding="utf-8")
+                        name = ("check-quick.log" if "--quick" in arguments
+                                else "check-partial.log" if "--only" in arguments else "check.log")
+                        log_file = Path(directory) / name
+                        self.log_text = log_file.read_text(encoding="utf-8") if log_file.exists() else None
+                        self.existing_logs = {n: (Path(directory) / n).read_text(encoding="utf-8")
+                                              for n in (existing_logs or {})}
                         self.log_paths = [call.kwargs.get("log_path") for call in runner.call_args_list]
                         self.other_logs = sorted(p.name for p in Path(directory).glob("*.log") if p.name != name)
                         return code, output.getvalue(), runner.call_count
@@ -176,6 +183,95 @@ class GateTests(unittest.TestCase):
         self.assertIn("FAILED", output)
         self.assertNotIn("all gates passed", output)
 
+    QUICK_STEPS = [
+        {"name": "lint", "command": "lint", "quick": True},
+        {"name": "build", "command": "build"},
+        {"name": "test", "command": "test", "quick": True},
+        {"name": "audit", "command": "audit", "quick": False},
+    ]
+
+    def test_quick_runs_only_quick_steps_into_its_own_log(self):
+        code, output, calls = self.run_gate(self.QUICK_STEPS, ["--quick"], existing_logs={
+            "check.log": "last full run\n", "check-partial.log": "last partial run\n"})
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, 2)
+        self.assertIn("=== lint: lint", self.log_text)
+        self.assertIn("=== test: test", self.log_text)
+        self.assertLess(self.log_text.index("=== lint"), self.log_text.index("=== test"))
+        for name in ("build", "audit"):
+            self.assertNotIn(f"=== {name}", output)
+        self.assertIn("check-quick.log", output)
+        self.assertTrue(self.log_paths and all(str(p).endswith("check-quick.log") for p in self.log_paths))
+        self.assertEqual(self.other_logs, ["check-partial.log", "check.log"])
+        self.assertEqual(self.existing_logs["check.log"], "last full run\n")
+        self.assertEqual(self.existing_logs["check-partial.log"], "last partial run\n")
+
+    def test_quick_success_is_labelled_partial(self):
+        code, output, _ = self.run_gate(self.QUICK_STEPS, ["--quick"])
+        self.assertEqual(code, 0)
+        self.assertIn("check: quick profile passed (partial run; not a full gate)", output)
+        self.assertIn("check: quick profile passed", self.log_text)
+        self.assertNotIn("all gates passed", output)
+
+    def test_quick_without_quick_steps_is_config_error(self):
+        code, output, calls = self.run_gate([{"name": "test", "command": "test"}], ["--quick"])
+        self.assertEqual(code, 2)
+        self.assertIn('no step in STEPS is marked "quick": True', output)
+        self.assertEqual(calls, 0)
+        self.assertIsNone(self.log_text)
+
+    def test_quick_with_only_is_config_error(self):
+        code, output, calls = self.run_gate(self.QUICK_STEPS, ["--quick", "--only", "lint"])
+        self.assertEqual(code, 2)
+        self.assertIn("--quick and --only cannot be combined", output)
+        self.assertEqual(calls, 0)
+
+    def test_non_bool_quick_is_config_error(self):
+        for value in ("yes", 1, None):
+            with self.subTest(value=value):
+                code, output, calls = self.run_gate([{"name": "test", "command": "test", "quick": value}])
+                self.assertEqual(code, 2)
+                self.assertIn('non-boolean "quick" value', output)
+                self.assertEqual(calls, 0)
+
+    def test_skipped_quick_step_is_incomplete(self):
+        code, output, calls = self.run_gate([
+            {"name": "lint", "command": "lint", "quick": True},
+            {"name": "test", "command": "test", "quick": True, "skip": "not configured"},
+        ], ["--quick"])
+        self.assertEqual(code, 1)
+        self.assertIn("INCOMPLETE", output)
+        self.assertNotIn("quick profile passed", output)
+        self.assertEqual(calls, 1)
+
+    def test_failed_quick_step_is_red(self):
+        code, output, _ = self.run_gate(self.QUICK_STEPS, ["--quick"], result=(1, "", ""))
+        self.assertEqual(code, 1)
+        self.assertIn("check: FAILED: lint, test", output)
+        self.assertNotIn("quick profile passed", output)
+
+    def test_list_marks_quick_steps(self):
+        code, output, calls = self.run_gate(self.QUICK_STEPS, ["--list"])
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, 0)
+        lines = output.splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertIn("[quick] lint", lines[0])
+        self.assertNotIn("[quick]", lines[1])
+        self.assertIn("[quick] test", lines[2])
+        self.assertNotIn("[quick]", lines[3])
+
+    def test_list_quick_without_quick_steps_is_config_error(self):
+        code, output, calls = self.run_gate([{"name": "test", "command": "test"}], ["--list", "--quick"])
+        self.assertEqual(code, 2)
+        self.assertIn('no step in STEPS is marked "quick": True', output)
+        self.assertEqual(calls, 0)
+
+    def test_list_quick_lists_only_quick_steps(self):
+        code, output, _ = self.run_gate(self.QUICK_STEPS, ["--list", "--quick"])
+        self.assertEqual(code, 0)
+        self.assertEqual([line.split()[0] for line in output.splitlines()], ["lint", "test"])
+
 
 class GateShellLogTests(unittest.TestCase):
     def run_logged(self, command, timeout=60, before=b""):
@@ -235,6 +331,56 @@ class GateEndToEndTests(unittest.TestCase):
         for fragment in ("e2e-out", "e2e-err", "e2e-bad", "bad          FAILED (exit 4)", "check: FAILED: bad"):
             self.assertIn(fragment, log)
         self.assertEqual(console, log)
+
+
+class PreCommitHookTests(unittest.TestCase):
+    """Runs templates/scripts/pre-commit in a throw-away git repo (repo-local config only, never the user's)."""
+
+    def setUp(self):
+        self.shell = gate_shell.posix_shell()  # same resolution as the gate: /bin/sh, Git for Windows sh, GATE_SHELL
+        if not self.shell:
+            self.skipTest("no POSIX sh found (install Git for Windows or set GATE_SHELL)")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        # drop GIT_DIR, GIT_INDEX_FILE etc. of an outer git hook; ignore global and system config
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, PYTHON=sys.executable)
+        for command in (["git", "init", "-q"], ["git", "config", "user.name", "Gate Test"],
+                        ["git", "config", "user.email", "gate-test@example.invalid"]):
+            subprocess.run(command, cwd=self.root, env=self.env, check=True, capture_output=True)
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts" / "gate_shell.py").write_text(
+            (TEMPLATES / "gate_shell.py").read_text(encoding="utf-8"), encoding="utf-8")
+        self.hook = TEMPLATES / "pre-commit"
+
+    def run_hook(self, step_command):
+        source = (TEMPLATES / "check.py").read_text(encoding="utf-8")
+        self.assertIn("STEPS = [\n", source)
+        step = '    {"name": "unit", "command": %r, "quick": True},\n' % step_command
+        (self.root / "scripts" / "check.py").write_text(source.replace("STEPS = [\n", "STEPS = [\n" + step, 1),
+                                                        encoding="utf-8")
+        result = subprocess.run([self.shell, str(self.hook)], cwd=self.root, env=self.env,
+                                capture_output=True, check=False)
+        return result.returncode, (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    def test_hook_syntax(self):
+        result = subprocess.run([self.shell, "-n", str(self.hook)], capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_green_quick_profile_allows_commit(self):
+        code, output = self.run_hook("echo hook-green")
+        self.assertEqual(code, 0, output)
+        self.assertIn("hook-green", output)
+        self.assertIn("quick profile passed", output)
+        self.assertTrue((self.root / "tmp" / "gate-hook" / "check-quick.log").is_file())
+
+    def test_red_quick_profile_blocks_commit(self):
+        code, output = self.run_hook("echo hook-red; exit 3")
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("hook-red", output)
+        self.assertIn("pre-commit: gate not green", output)
+        self.assertIn("tmp/gate-hook/", output)
 
 
 class DocsGateTests(unittest.TestCase):

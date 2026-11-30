@@ -42,11 +42,11 @@ Verified with `check.py` and `ratchet.py` (templates copied, commands wrapped in
 
 ```python
 STEPS = [
-    {"name": "format", "command": "gradle spotlessCheck"},
-    {"name": "lint",   "command": "gradle detekt checkstyleMain checkstyleTest pmdMain"},
-    {"name": "types",  "command": "gradle compileKotlin compileJava compileTestKotlin compileTestJava"},
-    {"name": "arch",   "command": "gradle archTest"},
-    {"name": "test",   "command": "gradle test jacocoTestCoverageVerification"},
+    {"name": "format", "command": "gradle spotlessCheck", "quick": True},
+    {"name": "lint",   "command": "gradle detekt checkstyleMain checkstyleTest pmdMain", "quick": True},
+    {"name": "types",  "command": "gradle compileKotlin compileJava compileTestKotlin compileTestJava", "quick": True},
+    {"name": "arch",   "command": "gradle archTest", "quick": True},
+    {"name": "test",   "command": "gradle test jacocoTestCoverageVerification", "quick": True},
     {"name": "size",   "command": 'gradle jar && test "$(cat build/libs/*.jar | wc -c)" -le 51200'},
     {"name": "dup",    "command": "npx --yes jscpd@4.0.5 src --min-lines 8 --min-tokens 60 --threshold 0 --silent"},
     {"name": "audit",  "command": 'docker run --rm -v "$PWD:/work" -w /work ghcr.io/google/osv-scanner:v2.2.2 scan source -L gradle.lockfile'},
@@ -262,14 +262,14 @@ def _mvn(gate, args):
 
 _NO_WERROR = "-Dapp.werror=false"   # only "types" keeps javac warnings as errors: one warning fails exactly one gate
 STEPS = [
-    {"name": "format",  "command": _mvn("format", "spotless:check")},
+    {"name": "format",  "command": _mvn("format", "spotless:check"), "quick": True},
     # phase validate (enforcer rules) + javac with -Werror
-    {"name": "types",   "command": _mvn("types", "test-compile")},
-    {"name": "lint",    "command": _mvn("lint", "test-compile checkstyle:check pmd:check " + _NO_WERROR)},
+    {"name": "types",   "command": _mvn("types", "test-compile"), "quick": True},
+    {"name": "lint",    "command": _mvn("lint", "test-compile checkstyle:check pmd:check " + _NO_WERROR), "quick": True},
     # ArchUnit only: Surefire excludes the arch package in the normal run, -Dtest overrides the excludes
-    {"name": "arch",    "command": _mvn("arch", "test -Djacoco.skip=true -Dtest='com.example.arch.*Test' " + _NO_WERROR)},
+    {"name": "arch",    "command": _mvn("arch", "test -Djacoco.skip=true -Dtest='com.example.arch.*Test' " + _NO_WERROR), "quick": True},
     # unit tests (0 tests = red) + JaCoCo report + LINE check + "execution data exists", all in phase test
-    {"name": "test",    "command": _mvn("test", "test " + _NO_WERROR)},
+    {"name": "test",    "command": _mvn("test", "test " + _NO_WERROR), "quick": True},
     {"name": "itest",   "command": _mvn("itest", "verify -DskipUTs=true " + _NO_WERROR),
      "skip": "no *IT.java yet"},
     {"name": "size",    "command": _mvn("size", "package -DskipUTs=true " + _NO_WERROR),

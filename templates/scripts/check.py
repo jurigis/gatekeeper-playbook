@@ -9,23 +9,28 @@ Usage:
     python scripts/check.py                    # run all steps, print a summary, exit 1 if any failed
     python scripts/check.py --fail-fast        # stop at the first failing step
     python scripts/check.py --only lint --only test
-    python scripts/check.py --list             # show the steps and exit
-    python scripts/check.py --out-dir tmp/gate-reviewer1   # own output dir (parallel agents must not share one)
+    python scripts/check.py --quick            # [new] only the quick profile (steps marked "quick": True)
+    python scripts/check.py --list             # show the steps (quick ones tagged [quick]) and exit
+    python scripts/check.py --out-dir tmp/gate-impl1       # own output dir (parallel agents must not share one)
 
 Exit codes: 0 all selected steps passed, 1 failed, timed out or incomplete (skipped steps),
-2 configuration error. A successful --only run is a partial check, not a full gate.
+2 configuration error. A successful --only or --quick run is a partial check, not a full gate.
 
 Rules this script enforces:
   - Output of every step is shown unfiltered: the lead must see real command output (principle: agent reports are claims).
   - The whole run (step output with stderr merged into stdout, plus the summary) is also written to
-    <out-dir>/check.log (--only runs: check-partial.log, so a partial run never replaces the full-run log),
-    overwritten on each run. Its path is printed at the start and before the result, so every report can
-    name a log the lead can open. Steps write into that file, not to a terminal: some tools then drop
-    colours and progress bars or buffer their output (see gate_shell.run). A background process that a
-    step leaves running can still write into the log later (on Windows over later lines): redirect its output.
+    <out-dir>/check.log (--only runs: check-partial.log, --quick runs: check-quick.log [new], so a partial run
+    never replaces the full-run log), overwritten on each run. Its path is printed at the start and before the
+    result, so every report can name a log the lead can open. Steps write into that file, not to a terminal:
+    some tools then drop colours and progress bars or buffer their output (see gate_shell.run). A background
+    process that a step leaves running can still write into the log later (on Windows over later lines):
+    redirect its output.
   - A step is never silently dropped: a step you cannot run yet is marked with "skip": "<reason>" and shows up
     as SKIPPED in the summary and makes the run INCOMPLETE (exit 1). An empty STEPS list is an error,
     not a green run. Gates that do not apply must be removed from STEPS, not marked as skipped.
+  - Quick profile [new]: --quick runs only the steps marked "quick": True, in STEPS order, for feedback while
+    working. It is labelled a partial run; the full gate still runs once on the final diff before commit.
+    --quick without any quick step is a configuration error, and --quick cannot be combined with --only.
   - Steps run from the project root, in order, in a POSIX shell (see gate_shell.py: /bin/sh on Linux and macOS, Git for
     Windows sh on Windows, override with GATE_SHELL). They get the env var GATE_OUT_DIR for build output.
 """
@@ -45,6 +50,10 @@ import gate_shell  # scripts/gate_shell.py: same POSIX shell on Linux, macOS and
 #   command  shell command; non-zero exit = failed
 #   skip     optional: reason why this gate is not wired up yet. Shown as SKIPPED. Remove it when it is.
 #   timeout  optional: seconds, default DEFAULT_TIMEOUT
+#   quick    optional [new]: True puts the step into the quick profile (--quick). Quick = cheap, offline gates
+#            plus unit tests (format, lint, types, arch, unit tests, docs; ratchet only if all its metrics are
+#            cheap); never build, e2e, audit, scans or steps that download tools at run time. Quick = feedback,
+#            not a substitute for the full gate.
 #
 # Ready-made, verified blocks for Node/TypeScript, Python, Java/Kotlin and Go: docs/08-tooling-by-stack.md.
 # The entries below are placeholders; replace them with your stack's tools and delete what does not apply.
@@ -86,6 +95,8 @@ def validate():
             config_error(f"step '{step['name']}' has no command")
         if "{{" in step["command"]:
             config_error(f"step '{step['name']}' still contains an unreplaced placeholder: {step['command']}")
+        if not isinstance(step.get("quick", False), bool):
+            config_error(f"step '{step['name']}' has a non-boolean \"quick\" value: {step['quick']!r}")
 
 
 class Echo:
@@ -116,6 +127,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--fail-fast", action="store_true", help="stop at the first failing step")
     parser.add_argument("--only", action="append", default=[], metavar="NAME", help="run only this step (repeatable)")
+    parser.add_argument("--quick", action="store_true", help="run only the quick profile (partial run)")
     parser.add_argument("--list", action="store_true", help="list the steps and exit")
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR, help="build output dir, exported as GATE_OUT_DIR")
     args = parser.parse_args()
@@ -125,20 +137,35 @@ def main():
     unknown = [n for n in args.only if n not in known]
     if unknown:
         config_error(f"unknown step(s): {', '.join(unknown)}; known: {', '.join(known)}")
-    steps = [s for s in STEPS if not args.only or s["name"] in args.only]
+    steps = select_steps(args)
 
     if args.list:
         for s in steps:
-            print(f"{s['name']:<12} {'[SKIPPED: ' + s['skip'] + ']' if 'skip' in s else s['command']}")
+            tag = "[quick] " if s.get("quick") else ""
+            print(f"{s['name']:<12} {tag}{'[SKIPPED: ' + s['skip'] + ']' if 'skip' in s else s['command']}")
         return
 
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
     # a partial run never overwrites the evidence of the last full run
-    log_path = Path(args.out_dir) / ("check-partial.log" if args.only else "check.log")
+    log_name = "check-quick.log" if args.quick else "check-partial.log" if args.only else "check.log"
+    log_path = Path(args.out_dir) / log_name
     log_path.write_bytes(b"")
     code = run_steps(steps, args, Echo(log_path), log_path)
     if code:
         sys.exit(code)
+
+
+def select_steps(args):
+    """Return the steps selected by --only or --quick (all steps without either)."""
+    if args.quick:
+        if args.only:
+            config_error("--quick and --only cannot be combined")
+        steps = [s for s in STEPS if s.get("quick")]
+        if not steps:
+            config_error('--quick, but no step in STEPS is marked "quick": True '
+                         "(a quick profile without gates would be green by accident)")
+        return steps
+    return [s for s in STEPS if not args.only or s["name"] in args.only]
 
 
 def run_steps(steps, args, say, log_path):
@@ -175,7 +202,9 @@ def run_steps(steps, args, say, log_path):
     if skipped:
         say(f"check: INCOMPLETE: skipped gates: {', '.join(skipped)}")
         return 1
-    if args.only:
+    if args.quick:
+        say("check: quick profile passed (partial run; not a full gate)")
+    elif args.only:
         say("check: selected gates passed (partial run with --only; not a full gate)")
     else:
         say("check: all gates passed")

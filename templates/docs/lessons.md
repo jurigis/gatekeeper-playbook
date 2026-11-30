@@ -25,5 +25,5 @@ The lead adds a lesson when a mistake happens a second time or was expensive.
 ## Task shapes that worked
 
 - One task, one report: what changed, gates, open questions, what could not be verified.
-- Order: build → reviews in parallel (read-only) → bundled fixes → gates → commit with explicit paths.
+- Order: build → quick profile green → reviews in parallel (read-only, no full gate) → bundled fixes → quick profile → re-review changed areas → one full gate on the final diff → commit with explicit paths.
 - Collect decisions for the user and ask them in one go, with one recommendation each.

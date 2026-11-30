@@ -16,6 +16,7 @@
 | `scripts/ratchet.py` | `scripts/ratchet.py` | quality ratchet: edit the `METRICS` list, run `init` once, call `check` from `{{CHECK_COMMAND}}`; see docs/05 phase B |
 | `scripts/gate_shell.py` | `scripts/gate_shell.py` | required by `check.py` and `ratchet.py` (copy all three together): runs commands in a POSIX sh on Linux, macOS and Windows (Git for Windows sh.exe) |
 | `scripts/check.py` | `scripts/check.py` | the one gate command (`{{CHECK_COMMAND}}` = `python scripts/check.py`): edit the `STEPS` list, mark unwired gates with `skip`; same call locally and in CI |
+| `scripts/pre-commit` | `scripts/hooks/pre-commit` | optional [new] git hook: runs the quick profile (`check.py --quick`) before each commit; install steps in its header |
 | `scripts/check_docs.py` | `scripts/check_docs.py` | docs gate (placeholders, links, quoted paths, byte budgets per core doc, ADR checks, lessons length, backlog expiry); add it as step `docs` in `scripts/check.py` |
 | `scripts/check_openspec.py` | `scripts/check_openspec.py` | for projects using OpenSpec with a local npm installation; enable the matching step in the project check and restore the locked CLI in CI. See the [OpenSpec guide](../docs/10-openspec.md). |
 | `ci/github-actions-check.yml` | `.github/workflows/check.yml` | CI: runs `python scripts/check.py` on every push and pull request; set up your stack (see CONFIGURE comments); GitHub Actions only, other CI systems call the same command |
@@ -29,8 +30,8 @@ their role paths/names. Remove unused roles from both layers. Preserve existing 
 when aligning a project. See [host adapters](../docs/09-host-adapters.md) for installation and permissions.
 
 Gate results: skipped steps make `check.py` incomplete (exit 1), including when every step is skipped.
-Remove gates that do not apply from `STEPS`. A successful `--only` run is labelled partial and is not a
-full quality gate. Ratchet measurement commands must exit 0 and print a numeric measurement; output
+Remove gates that do not apply from `STEPS`. A successful `--only` or `--quick` (quick profile [new]) run is
+labelled partial and is not a full quality gate. Ratchet measurement commands must exit 0 and print a numeric measurement; output
 from a failed command is rejected even if it contains a number.
 
 ## Placeholders (replace all; then search the target project for `{{`, nothing may remain)

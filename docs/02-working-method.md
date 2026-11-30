@@ -6,7 +6,7 @@
 |---|---|---|
 | **Lead** (main session) | plans, writes briefs, integrates, reviews diffs, commits, reports | everything, sole committer |
 | **Implementer** (per area) | builds per brief, writes tests too | writes, no Git writes |
-| **QA** | runs all gates, writes tests, changes no product code | writes tests only |
+| **QA** | runs the final full gate when named its owner, writes tests, changes no product code | writes tests only |
 | **Adversarial reviewer** | looks for bugs, contradictions with docs, decisions never made, missing tests | read-only |
 | **Architecture reviewer** [new] | coupling, module boundaries, interface stability, naming, duplicates, band-aids | read-only |
 | **Security/privacy** | secrets, data flow, dependencies, legal texts | read-only |
@@ -57,16 +57,52 @@ permission change follows the L path. Run the project checks at every size.
 | 0 Orient | `PROJECT_RULES.md`, handover, `git status/log`, find the commands for the gates | yes | yes | yes |
 | 1 Define | goal, verifiable criteria, non-goals, affected areas; human decisions as "proposal/open" | brief | yes | yes |
 | 2 Plan | visible approach, risks, tests, **refactoring share** (§ below), migration risk | concise plan before edits | inline before edits | planner (role or generic planning tool) when available; otherwise inline |
-| 3 Implement | bugfix: failing test first | lead may edit directly [new] | brief the implementer | brief the implementer |
-| 4 Verify | all gates, read the real output | yes | yes | yes |
-| 5 Review | inspect the diff against the acceptance criteria | focused diff check by the lead | independent adversarial and architecture reviews plus applicable specialists | as for M |
-| 6 Findings | fix confirmed ones, check disputed ones against the code, rest to the backlog, gates again | | | |
+| 3 Implement | bugfix: failing test first; implementer reports only with a green quick profile (without one: the full gate with its own out dir) and its log path [new] | lead may edit directly [new] | brief the implementer | brief the implementer |
+| 4 Verify | quick profile (or fallback full run) green and its log read before any review [new]; read the real output | quick optional; the one full run follows in phase 6 | yes | yes |
+| 5 Review | inspect the diff against the acceptance criteria; reviewers get the gate-log path and never run the full gate [new] | focused diff check by the lead | independent adversarial and architecture reviews plus applicable specialists | as for M |
+| 6 Findings | fix confirmed ones, check disputed ones against the code, rest to the backlog; quick profile again, re-review changed areas; phase 8 docs written; then one full gate run on the final diff [new] | fixes from the diff check, then the only full run | | |
 | 7 Report | what, how checked, findings, risks, open questions, **what was not done** | follow project commit rule | follow project commit rule | wait for approval |
 | 8 Commit + handover | small, thematic commits; handover (current state only), decisions, lessons; IT concept only if structure, security, privacy, operations or fallbacks changed | | | |
 
 Report at the end of every milestone and wait for human approval. Releases and
 steps with external effect or that are hard to reverse (deploy, publication, server, email,
 deletion) need the human's explicit approval, anew each time.
+
+### When the gate runs [new]
+
+The full gate is slow, so it runs once per final diff; a quick profile (cheap gates plus unit tests,
+`check.py --quick`, log `<out-dir>/check-quick.log`, labelled a partial run) covers the loop before it.
+A project without a quick profile (or whose gate command has no `--quick`) uses the full gate with the
+implementer's own out dir instead in steps 1 and 2, and reviewers get that log.
+
+1. **Implement:** the implementer runs the check command the brief names: the quick profile
+   (`--quick --out-dir <own dir>`), or without one the full gate with its own out dir. It reports only
+   when that run is green, naming the log path.
+2. **Verify:** before any review that run is green and the lead has read its log (or runs it itself).
+   Red: fix; never review a red build.
+3. **Review:** reviewers get the diff and the gate-log path. They never run the full gate; read-only
+   commands are fine.
+4. **Fix:** fix confirmed findings, run the quick profile again (if the project has one) and re-review
+   only the changed areas, without a full run.
+5. **Final run:** the phase 8 docs (handover, decisions, backlog, lessons, changelog) are part of the
+   final diff, so the lead writes them first. Then the full gate runs **once on the final diff**, by one
+   owner (lead or QA), before the report; the commit follows. Red: fix, quick again, re-review the
+   changed areas, full run again.
+
+Any change to the diff after the full run (an OpenSpec archive after approval, a test QA adds, a fix)
+needs another full run. Never run two full gates at the same time in one working tree. Size S has no
+independent reviews: the lead checks the diff (phase 5), a fix from that check comes first, then the
+full gate runs once on the final diff; the quick profile is optional. Without a quick profile, the
+fallback full run of step 1 counts as the final full run only if the diff does not change afterwards
+(no fix, no doc update); since the phase 8 docs usually change the diff, such a project pays for two
+full runs in practice, which marking quick steps avoids. An optional
+[pre-commit hook](../templates/scripts/pre-commit) runs the quick profile on the working tree, never the
+full gate ([03](03-engineering-standards.md) §14).
+
+*How to verify:* in the reports and logs of a change, check that reviews started only after a green gate
+log, that reviewers did not run the full gate, and that exactly one full run exists per final diff with no
+overlapping full runs, and that the phase 8 docs were in the diff of the last full run. This is a weak
+gate (review/log observation).
 
 ### Planning before implementation [new]
 
@@ -121,7 +157,8 @@ unreviewable) and *Refactoring as the default* (otherwise a patchwork emerges). 
 - Scope: only the **touched module** (and its interface), not "whatever catches my eye".
 - **Behavior-preserving**: gates green before and after the restructuring; if tests are missing, tests first, then restructure.
 - **Its own commit** (before the functional change), so diffs stay readable. Flow, since only the lead commits:
-  implement restructuring step → gates → **lead commits the restructuring** → implement functional step → gates → reviews → commit.
+  restructuring step → quick profile → full gate (the restructuring gets its own commit) → **lead commits the restructuring** →
+  functional step → quick profile → reviews → fixes → full gate on the final diff → commit.
   With restructuring plus function there are thus two implement/verify rounds; the reviews run across both commits.
 - **Size S:** only the smallest things in the touched code (names, dead code, an obvious duplicate in the touched lines); everything else goes to the backlog.
 - Everything further is written to the backlog as a follow-up task, with the location.
@@ -134,7 +171,9 @@ Details and triggers: [03](03-engineering-standards.md) §4.
 Template: [templates/briefs.md](../templates/briefs.md). Mandatory parts: goal, criteria, **files and
 doc sections to read**, off-limits areas, verification commands, "do not commit", what comes back.
 Do not include backstory. Independent work in parallel, but on **different files and
-different build directories** (parallel agents must not overwrite each other's output). Documents belong to one agent each. Exception "docs in the same commit": The implementer names in the report which docs/ADRs need to change; the lead (or a docs brief) updates them before committing.
+different build directories** (parallel agents must not overwrite each other's output). Verification
+commands follow [When the gate runs](#when-the-gate-runs-new): the quick profile (or the fallback full
+run) for implementers, the gate-log path and no full gate for reviewers. Documents belong to one agent each. Exception "docs in the same commit": The implementer names in the report which docs/ADRs need to change; the lead (or a docs brief) updates them before committing.
 
 ## Model choice [proven]
 

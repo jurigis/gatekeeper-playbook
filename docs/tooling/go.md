@@ -48,14 +48,14 @@ Both were run through the real templates (commands wrapped in `docker run`). Res
 ```python
 # scripts/check.py
 STEPS = [
-    {"name": "format",      "command": 'test -z "$(gofmt -l .)"'},
-    {"name": "vet",         "command": "go vet ./..."},
-    {"name": "lint",        "command": "golangci-lint run ./..."},          # also gocyclo, dupl, unused, depguard (see .golangci.yml)
-    {"name": "build",       "command": "go build ./..."},                   # the compiler also rejects import cycles
-    {"name": "arch",        "command": "golangci-lint run --enable-only=depguard ./..."},
-    {"name": "cyclo",       "command": 'test -z "$(gocyclo -over 10 .)"'},
-    {"name": "staticcheck", "command": "staticcheck ./..."},
-    {"name": "test",        "command": "go test -cover ./..."},
+    {"name": "format",      "command": 'test -z "$(gofmt -l .)"', "quick": True},
+    {"name": "vet",         "command": "go vet ./...", "quick": True},
+    {"name": "lint",        "command": "golangci-lint run ./...", "quick": True},  # also gocyclo, dupl, unused, depguard (see .golangci.yml)
+    {"name": "build",       "command": "go build ./..."},                          # the compiler also rejects import cycles
+    {"name": "arch",        "command": "golangci-lint run --enable-only=depguard ./...", "quick": True},
+    {"name": "cyclo",       "command": 'test -z "$(gocyclo -over 10 .)"', "quick": True},
+    {"name": "staticcheck", "command": "staticcheck ./...", "quick": True},
+    {"name": "test",        "command": "go test -cover ./...", "quick": True},
     {"name": "ratchet",     "command": "python scripts/ratchet.py check"},
     {"name": "audit",       "command": "govulncheck ./..."},
     {"name": "licences",    "command": "go-licenses check ./... --ignore example.com/app --allowed_licenses=MIT,Apache-2.0,BSD-2-Clause,BSD-3-Clause,ISC"},

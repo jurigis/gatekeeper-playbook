@@ -35,13 +35,13 @@ For `scripts/check.py` (order: cheap first; `ratchet` after the tools it depends
 
 ```python
 STEPS = [
-    {"name": "format",  "command": "ruff format --check ."},
-    {"name": "lint",    "command": "ruff check ."},
-    {"name": "types",   "command": "mypy"},
-    {"name": "arch",    "command": "lint-imports"},
-    {"name": "dead",    "command": "vulture src tests"},
-    {"name": "dup",     "command": "pylint --disable=all --enable=duplicate-code --min-similarity-lines=6 src"},
-    {"name": "test",    "command": "pytest -q --cov"},
+    {"name": "format",  "command": "ruff format --check .", "quick": True},
+    {"name": "lint",    "command": "ruff check .", "quick": True},
+    {"name": "types",   "command": "mypy", "quick": True},
+    {"name": "arch",    "command": "lint-imports", "quick": True},
+    {"name": "dead",    "command": "vulture src tests", "quick": True},
+    {"name": "dup",     "command": "pylint --disable=all --enable=duplicate-code --min-similarity-lines=6 src", "quick": True},
+    {"name": "test",    "command": "pytest -q --cov", "quick": True},
     {"name": "ratchet", "command": "python scripts/ratchet.py check"},
     {"name": "secrets", "command": "gitleaks git --no-banner --redact"},
     {"name": "audit",   "command": "pip-audit -r requirements.txt --no-deps --disable-pip"},

@@ -55,13 +55,13 @@ audit. The `ratchet` step was tested separately with ratchet.py.
 
 ```python
 STEPS = [
-    {"name": "format",  "command": "npx prettier@3.10.1 --check ."},
-    {"name": "lint",    "command": "npx eslint@10.15.0 . --max-warnings 0"},
-    {"name": "types",   "command": "npx -p typescript@6.0.3 tsc --noEmit"},
-    {"name": "arch",    "command": "npx -p dependency-cruiser@18.8.0 depcruise src -c .dependency-cruiser.cjs"},
-    {"name": "test",    "command": "npx vitest@5.1.1 run --coverage"},
-    {"name": "dup",     "command": "npx jscpd@5.4.3"},
-    {"name": "unused",  "command": "npx knip@6.47.0"},
+    {"name": "format",  "command": "npx prettier@3.10.1 --check .", "quick": True},
+    {"name": "lint",    "command": "npx eslint@10.15.0 . --max-warnings 0", "quick": True},
+    {"name": "types",   "command": "npx -p typescript@6.0.3 tsc --noEmit", "quick": True},
+    {"name": "arch",    "command": "npx -p dependency-cruiser@18.8.0 depcruise src -c .dependency-cruiser.cjs", "quick": True},
+    {"name": "test",    "command": "npx vitest@5.1.1 run --coverage", "quick": True},
+    {"name": "dup",     "command": "npx jscpd@5.4.3", "quick": True},
+    {"name": "unused",  "command": "npx knip@6.47.0", "quick": True},
     {"name": "build",   "command": "npm run build"},
     {"name": "budget",  "command": "node scripts/metric.mjs bundle-kb --max 30"},
     {"name": "ratchet", "command": "python scripts/ratchet.py check"},
