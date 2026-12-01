@@ -169,6 +169,14 @@ steps need (e.g. `docker info`) and name it in those steps ([08](08-tooling-by-s
 `check_moved.py` (consolidation helper) imports `check_docs.py`; copy both into the same folder and track it in the
 manifest like other templates.
 
+Since 0.9.0 [new]: out dirs are stable per role, `tmp/gate-<role>` ([02](02-working-method.md#when-the-gate-runs-new)).
+Upgrade the briefs and role files and name one out dir per role in the project's briefs; numbered or per-brief
+out dirs left in `tmp/` are old output. The optional `clean_tmp.py` (Python 3.12+, run by hand) removes old gate
+output under `tmp/gate-*`; it never touches dependency caches or container volumes
+([08](08-tooling-by-stack.md#local-gate-output-and-caches-new)). Copy it to `scripts/`, track it in the manifest like
+other templates, pass `--heavy` only where the stack file names a heavy sub-directory (today only `maven`), and look at its dry run before the first
+`--apply`. To keep the output of an out dir, add a `.keep` marker or move it out of `tmp/gate-*`.
+
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
 Starting at the current size for a smaller document leaves no room for the next ADR or handover line.

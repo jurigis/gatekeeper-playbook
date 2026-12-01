@@ -10,11 +10,11 @@ Constraints: <project rules that apply: language, style, a11y, privacy, no new d
 Design quality: <architecture sections, language/framework conventions, formatter/linter checks>
 New patterns/abstractions: <report problem, simpler alternative, trade-off; ADR/approval for structural changes>
 Do NOT: touch <areas>, commit, change decisions, add features beyond the criteria,
-        build into shared output directories (use <own dir>).
+        build into shared output directories (use tmp/gate-<role>, the same name in every brief for this role).
 Tests: <what to add/update; bugfix = failing test first>
 Communication: reply to the lead in concise English. Preserve quoted evidence verbatim.
-Verify with: <quick profile, e.g. <check> --quick --out-dir <own dir>; without a quick profile the full
-             gate with --out-dir <own dir>; extra commands>
+Verify with: <quick profile, e.g. <check> --quick --out-dir tmp/gate-<role>; without a quick profile the full
+             gate with --out-dir tmp/gate-<role>; extra commands>
 Report only when that run is green; name its log path.
 For each check: read the full output. Give command, exit status, result and log location.
 For failures: include the diagnostic and smallest verified reproduction, or mark reproduction pending.

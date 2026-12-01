@@ -16,10 +16,10 @@ Constraints: <language, a11y, privacy, budgets, interface/ADR to respect, no new
 Design quality: <project conventions, architecture sections, formatter/linter commands; simplest fitting design>
 New patterns/abstractions: <report problem, simpler alternative and trade-off; structural changes need ADR/approval>
 Do NOT: touch <areas/files owned by other agents>, commit, change decisions, add features beyond the criteria,
-        build into shared output directories (use <own dir>).
+        build into shared output directories (use tmp/gate-<role>, the same name in every brief for this role).
 Tests: <what to add; bugfix = failing test first; failure paths for new boundaries>
-Verify with: <quick profile, e.g. {{CHECK_COMMAND}} --quick --out-dir <own dir>; without a quick profile
-             the full gate with --out-dir <own dir>; extra commands>
+Verify with: <quick profile, e.g. {{CHECK_COMMAND}} --quick --out-dir tmp/gate-<role>; without a quick profile
+             the full gate with --out-dir tmp/gate-<role>; extra commands>
 Report only when that run is green; name its log path.
 For each check: read the full output. Give command, exit status, result and log location.
 For failures: include the diagnostic and smallest verified reproduction, or mark reproduction pending.
