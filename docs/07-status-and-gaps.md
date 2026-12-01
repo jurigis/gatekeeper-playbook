@@ -22,7 +22,7 @@ adoption path for existing projects with baseline.
 ## Known gaps and open points
 
 - **Concrete tools:** a first mapping exists for Node/TypeScript, Python, Java/Kotlin and Go ([08](08-tooling-by-stack.md)): verified against sample projects in Docker, never in a real project, all **[new]**. Exception: Maven (Java) was verified in a real project on a dirty tree and twice in a row, still **[new]** (no milestone yet). Missing: other stacks (Rust, C#/.NET, PHP, mobile), a verified OWASP dependency-check, JVM licence check, Kotlin on Maven, Maven ratchet metrics, the Linux/macOS branch of the Maven Docker helper, golangci-lint v1, macOS (never run on a Mac), terminating the child processes of a timed-out command on Windows (works on Linux and macOS, best effort on Windows), and a run inside GitHub Actions.
-- **Scripts:** the three core scripts are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. The consolidation helper `templates/scripts/check_moved.py` and the `PREFLIGHT` checks of `check.py` [new] are tested only by the playbook tests, never in a real project. Flag expiry is not checked separately; flags need a backlog entry.
+- **Scripts:** the three core scripts are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. The consolidation helper `templates/scripts/check_moved.py` and the `PREFLIGHT` checks of `check.py` [new] are tested only by the playbook tests, never in a real project. The cleanup helper `templates/scripts/clean_tmp.py` [new] was used in one real project before it became a template; its `--heavy` option is tested only by the playbook tests (symlink cases on Linux, junction cases on Windows), the Python version check also once by hand on Python 3.8 in Docker; never run on macOS. Flag expiry is not checked separately; flags need a backlog entry.
 - **CI:** a GitHub Actions template exists (`templates/ci/github-actions-check.yml`, runs the gate command; YAML syntax checked, never run on GitHub). Other CI systems (GitLab CI, etc.) have no template; they only need to call the same gate command. Not covered: deploy/release pipelines.
 - **Concurrent full gate runs:** "never two full runs in one working tree at once" is secured by review only; `check.py` has no lock (a lock left behind by a killed run would block the gate, notably on Windows). Parallel quick runs in one tree (for example unit tests writing coverage or build output into the tree) are not prevented either. Revisit if the rule is broken in practice.
 - **Guideline values** (400 lines, 60-line function, complexity 10) are starting values, not law; adapt per project via ADR.
@@ -81,6 +81,15 @@ OWASP guidance. Third-party tools are only named and invoked, never bundled: git
 ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be added here if they are identified.
 
 ## Changelog
+
+- 0.9.0: lifecycle of local gate output, from a field report (issue 4): out dirs are stable per role
+  (`tmp/gate-<role>`, never a numbered or per-brief name) in docs/02, briefs and roles; docs/08 separates per-run build
+  output, logs, dependency caches and inputs that outlive runs, and rules out a container runtime's global prune as
+  cleanup; the optional `clean_tmp.py` template (Python 3.12+, from the project's reference implementation) deletes old
+  gate output under `tmp/gate-*` with a dry run by default, heavy sub-directories named by `--heavy`, fail-closed
+  guards and a re-check before each deletion; defaults 1 day for heavy sub-directories, 7 days for whole directories
+  (the reference's values; the issue proposed 14). Not adopted from the proposal: cleanup levels (`caches`, `all`) and
+  container volume handling, until a project needs them. Upgrade notes in [11](11-upgrading.md).
 
 - 0.8.0: upgrades and consolidation from a field report (FR-20 to FR-25): docs/11 starts with "Upgrade in order" (check
   the loaded playbook version, update, fresh session, then assess) and documents split provenance (fetch an earlier

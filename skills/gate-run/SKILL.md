@@ -88,7 +88,7 @@ a regression test. A behaviour-preserving refactor or typo can follow the regula
 - Bugfix: failing test first, then the minimal fix. Feature: tests with the code, not after. No drive-by refactors: refactoring is planned in Phase 2, limited to the touched module, behaviour-preserving and committed separately before the feature (playbook `docs/02`); anything wider goes to the backlog as a follow-up.
 - For an S task the lead may edit directly. Report who implemented the change and who checked it.
 - The implementer runs the check command the brief names: the project's quick profile
-  (`<check> --quick --out-dir <own dir>`), or without one the full gate with its own out dir. It reports
+  (`<check> --quick --out-dir tmp/gate-<role>`), or without one the full gate with its own out dir. It reports
   only when that run is green, naming the log path. Gate timing: playbook `docs/02`, "When the gate runs".
 - **Design quality [new]:** the implementer applies project conventions and performs a diff self-check.
   New patterns/abstractions need a named problem, simpler alternative and trade-off in the report;

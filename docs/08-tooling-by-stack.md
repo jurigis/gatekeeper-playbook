@@ -109,8 +109,38 @@ reproducible environment). Each stack file shows a Dockerfile or `docker run` pa
 - Git Bash on Windows: set `MSYS_NO_PATHCONV=1` and mount with `-v "$(pwd -W):/work"`; Linux and macOS use `-v "$PWD:/work"`.
 - Keep dependency and build caches in named volumes (`node_modules`, Gradle, Go module cache) so runs are fast and Linux
   binaries never land in a Windows tree. Two Gradle containers must not share one cache volume.
-- Parallel agents get their own output directory (`check.py --out-dir`).
+- Parallel agents get their own, stable output directory (`check.py --out-dir tmp/gate-<role>`,
+  [02, When the gate runs](02-working-method.md#when-the-gate-runs-new)).
 - CI installs the stack natively; it calls the same `check.py` ([`templates/ci/`](../templates/ci/github-actions-check.yml)).
+
+## Local gate output and caches [new]
+
+Gate runs leave four classes of local artifacts. Only the first two are cleanup material:
+
+| Class | Examples | Lifecycle |
+|---|---|---|
+| Per-run build output | heavy sub-directories of an out dir, e.g. `<out-dir>/maven/` ([java-kotlin](tooling/java-kotlin.md)) | disposable once the run's verdict is read |
+| Logs and reports | `check.log`, `check-quick.log`, reports in the out dir | small; keep by age |
+| Dependency caches | Maven repository volume, npm cache, Gradle and Go module caches | **never** routine cleanup; idle between runs by design. Remove only by an explicit step that names the cost (cold, slow next run, network needed) |
+| Inputs that outlive runs | downloaded models, release archives | kept by the project, outside `tmp/gate-*` |
+
+A container runtime's "unused", "dangling" or "reclaimable" is no cleanup criterion: dependency cache
+volumes look unused between runs, and the same machine holds other projects' volumes. Never run a global
+`docker volume prune` or `docker system prune` as cleanup.
+
+The optional template [`clean_tmp.py`](../templates/scripts/clean_tmp.py) (Python 3.12+, run by hand, not a
+gate step) removes the first two classes only: dry run by default, `--apply` deletes. It touches direct
+children of `tmp/` named `gate-*`: a heavy sub-directory named with `--heavy` (where the stack file names one, today only Maven; otherwise run without it) after
+`--heavy-days` (default 1), the whole directory or loose file after `--dir-days` (default 7). It keeps the
+default out dir `tmp/gate`, a run with a file newer than `--fresh-minutes` (default 30, it may be active),
+a run with a `.keep` marker or an unreadable subtree, and never follows or deletes symlinks or junctions; each
+item is checked again right before removal (a concurrent swap for a link between that check and the deletion is
+not prevented). It never calls a container runtime. After a heavy sub-directory is
+removed, an `--only` run that reads another gate's build output from that out dir is red until the next full run.
+*Verification method:* `scripts/test_clean_tmp.py` (dry run, apply, the age, freshness, marker, link and
+unreadable-subtree guards, re-check races with junctions on Windows, symlinks elsewhere, threshold, `--tmp-dir` and
+`--heavy` validation, failing deletions); used before in one real project, as the template it
+is **[new]**.
 
 ## Verification record
 

@@ -76,7 +76,7 @@ A project without a quick profile (or whose gate command has no `--quick`) uses 
 implementer's own out dir instead in steps 1 and 2, and reviewers get that log.
 
 1. **Implement:** the implementer runs the check command the brief names: the quick profile
-   (`--quick --out-dir <own dir>`), or without one the full gate with its own out dir. It reports only
+   (`--quick --out-dir tmp/gate-<role>`), or without one the full gate with its own out dir. It reports only
    when that run is green, naming the log path.
 2. **Verify:** before any review that run is green and the lead has read its log (or runs it itself).
    Red: fix; never review a red build.
@@ -103,6 +103,14 @@ full gate ([03](03-engineering-standards.md) §14).
 log, that reviewers did not run the full gate, and that exactly one full run exists per final diff with no
 overlapping full runs, and that the phase 8 docs were in the diff of the last full run. This is a weak
 gate (review/log observation).
+
+**Stable out dirs [new]:** every agent role uses one out dir, `tmp/gate-<role>` (for example
+`tmp/gate-implementer-backend`; a role that runs in parallel carries its area in the name), and every brief for
+that role names the same one: never `...2` or a new name per brief. Reusing one directory bounds the number of out dirs by the number of roles; a run replaces its
+log, and build output where the step deletes it first. The lead's own runs use the default `tmp/gate` of `check.py`. Removing old output is a
+separate, manual step ([08, Local gate output and caches](08-tooling-by-stack.md#local-gate-output-and-caches-new)).
+*How to verify:* briefs and reports of a change name `tmp/gate-<role>` with a stable role name; `tmp/`
+holds no numbered variants. Weak gate (review).
 
 ### Planning before implementation [new]
 

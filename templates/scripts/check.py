@@ -11,7 +11,7 @@ Usage:
     python scripts/check.py --only lint --only test
     python scripts/check.py --quick            # [new] only the quick profile (steps marked "quick": True)
     python scripts/check.py --list             # show the steps (quick ones tagged [quick]) and exit
-    python scripts/check.py --out-dir tmp/gate-impl1       # own output dir (parallel agents must not share one)
+    python scripts/check.py --out-dir tmp/gate-<role>      # own, stable output dir per role (parallel agents must not share one)
 
 Exit codes: 0 all selected steps passed, 1 failed, timed out or incomplete (skipped steps),
 2 configuration error. A successful --only or --quick run is a partial check, not a full gate.

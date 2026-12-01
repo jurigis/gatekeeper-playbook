@@ -481,6 +481,13 @@ Without `GATE_OUT_DIR` it builds in `target/`. Shell callers still export `MSYS_
 The Windows branch (image user, named volumes) is verified. The **Linux and macOS branch (`--user`, host cache directory)
 is not executed**.
 
+**Cleanup [new]:** `$GATE_OUT_DIR/maven/` is per-run build output (about 300 MB per out dir in the real project);
+every full run deletes and rebuilds it, so it is the heavy sub-directory for
+[`clean_tmp.py`](../../templates/scripts/clean_tmp.py): `python scripts/clean_tmp.py --heavy maven` (dry run), then
+`--apply`. The `~/.m2` cache volume is a dependency cache and never part of it. Only an `--only` run that reads
+another gate's build output (e.g. `check.py --only ratchet`) still needs it: see
+[08, Local gate output and caches](../08-tooling-by-stack.md#local-gate-output-and-caches-new).
+
 ### 5.8 Gotchas seen while verifying
 
 - **Incremental builds gave false greens.** With one shared `target/`: the lint gate compiled a planted warning with
