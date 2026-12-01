@@ -83,11 +83,12 @@ DEFAULT_OUT_DIR = "tmp/gate"
 # step runs, each preflight that a selected step names in its "needs" list is checked; if one fails, no step
 # runs, the hint is printed and the run exits 1 ("environment not ready"), instead of failing mid-run.
 #   name     key used in a step's "needs", e.g. {"name": "itest", "command": "...", "needs": ["docker"]}
-#   command  shell command; non-zero exit = not available. Keep it fast and read-only.
+#   command  shell command; non-zero exit = not available. Keep it fast and read-only, and send its stdout to
+#            /dev/null when it prints host details (the log is quoted in reports); errors stay on stderr.
 #   hint     what to do, printed when the check fails
 #   timeout  optional: seconds, default PREFLIGHT_TIMEOUT
 PREFLIGHT = [
-    # {"name": "docker", "command": "docker info", "hint": "start the Docker daemon (Docker Desktop on Windows/macOS)"},
+    # {"name": "docker", "command": "docker info >/dev/null", "hint": "start the Docker daemon (Docker Desktop on Windows/macOS)"},
 ]
 PREFLIGHT_TIMEOUT = 60
 # ---------------------------------------------------------------------------------------------

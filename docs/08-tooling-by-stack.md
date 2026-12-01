@@ -35,9 +35,11 @@ line is the value ([`templates/scripts/check.py`](../templates/scripts/check.py)
    quick profile.
 6. **Preflight [new]:** a step that needs a running service (a Docker daemon for a Docker-wrapped tool, a database
    for integration tests) names it in `"needs"`, and `PREFLIGHT` in `check.py` holds a fast read-only check with a hint
-   (for Docker: `docker info`). Before the first step, `check.py` runs the checks the selected steps need; if one fails,
-   no step runs and the run exits 1 with "environment not ready" instead of failing mid-run. *How to verify:* T tests
-   in the playbook (failed check runs no step, `--quick` checks only what its steps need).
+   (for Docker: `docker info >/dev/null`; without the redirect, `docker info` writes about 100 lines of host details
+   such as daemon ID, plugin paths and proxy settings into every log, while its error stays on stderr; under
+   `GATE_SHELL=cmd` write `>NUL`). Before the first step, `check.py` runs the checks the selected steps need; if one
+   fails, no step runs and the run exits 1 with "environment not ready" instead of failing mid-run. *How to verify:*
+   T tests in the playbook (failed check runs no step, `--quick` checks only what its steps need).
 
 ## Overview: gate to tool
 
@@ -72,6 +74,13 @@ These came out of the verification (see the gotchas in each stack file for the d
    var `GATE_SHELL`; `GATE_SHELL=cmd` forces `cmd.exe` for projects with cmd-compatible commands). Without any POSIX shell on
    Windows the scripts warn and fall back to `cmd.exe`, where POSIX commands fail. Write portable POSIX: no GNU-only flags
    (`stat -c`, `sed -r`, `grep -P`, `date -d`), because macOS ships BSD tools. Docker bind-mount paths differ per OS (see below).
+   **Windows output encoding [new]:** `check.py` writes step output directly into the log file, so a host Python step
+   encodes its output in the Windows code page (e.g. cp1252): non-ASCII text (letters with diacritics, arrows) turns
+   into `?` or the step fails with `UnicodeEncodeError`. Prefix host Python step commands with `PYTHONUTF8=1` (e.g.
+   `PYTHONUTF8=1 python scripts/check_docs.py`); the prefix needs the POSIX shell, under `GATE_SHELL=cmd` set the
+   variable in the environment that starts `check.py` instead. *How to verify:* reproduced once on Windows 11 with
+   Python 3.12 and Git for Windows `sh.exe`: a step printing a Romanian letter and an arrow failed without the prefix
+   and was logged correctly with it.
 4. **Pin exact versions** of tools, toolchain and image, and write them next to the baseline. Counts move when the toolchain
    changes (govulncheck counts standard-library findings per Go version; jar and binary sizes change per compiler).
    Re-freeze the baseline in the same commit as the upgrade.
