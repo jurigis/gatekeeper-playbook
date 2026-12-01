@@ -263,7 +263,9 @@ first and commit the change afterwards. A full consolidation stays separate. It 
   the IT-concept re-check).
 - **Verify:** `check_docs.py` and the full gate. Where the project has the optional helper `check_moved.py` [new], run it on
   the consolidation diff: it lists every removed line of an active document that appears nowhere else verbatim (not in an
-  archive, not moved within the active documents). It exits 1 whenever text was condensed, so it is evidence, not a pass/fail
+  archive, not moved within the active documents). Its scope is `MOVE_GLOBS` plus the archives; changed documents
+  outside it are listed as not checked, so widen `MOVE_GLOBS` to every document the consolidation touches. It exits 1
+  whenever text was condensed, a document was not checked or no line was checked, so it is evidence, not a pass/fail
   gate: the report names each listed line as condensed, covered (with its clause cover) or deleted on purpose.
 - **Review:** adversarial review only (overrides the M row for consolidation), checking meaning preservation: text the plan lists as moved is verbatim in the archive (the `check_moved.py` output, where available, is evidence), deletions are named in the report with the clause-by-clause cover of (3) and (5), a sample of doc statements against code. Architecture review only when `architecture.md` content changes beyond moving text. No new role.
 - **Report:** sizes before and after, open status questions. Then commit and run the cold-start test.

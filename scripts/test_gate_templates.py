@@ -414,6 +414,66 @@ class CheckMovedTests(unittest.TestCase):
         code, output = self.run_helper("--base", "no-such-ref")
         self.assertEqual(code, 2, output)
 
+    def run_configured(self, doc_globs, move_globs="None"):
+        """Run copies of the templates in the fixture with a narrow DOC_GLOBS and the given MOVE_GLOBS."""
+        scripts = self.root / "tools"  # outside docs/, so the copies never count as documents
+        scripts.mkdir(exist_ok=True)
+        docs = (TEMPLATES / "check_docs.py").read_text(encoding="utf-8")
+        start = docs.index("DOC_GLOBS = [")
+        end = docs.index("]\n", start) + 2
+        (scripts / "check_docs.py").write_text(docs[:start] + f"DOC_GLOBS = {doc_globs!r}\n" + docs[end:],
+                                               encoding="utf-8")
+        moved = (TEMPLATES / "check_moved.py").read_text(encoding="utf-8")
+        self.assertIn("MOVE_GLOBS = None\n", moved)
+        (scripts / "check_moved.py").write_text(moved.replace("MOVE_GLOBS = None\n", f"MOVE_GLOBS = {move_globs}\n"),
+                                                encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", str(scripts / "check_moved.py")], cwd=self.root,
+                                capture_output=True, encoding="utf-8", timeout=60)
+        return result.returncode, result.stdout + result.stderr
+
+    def test_archive_outside_doc_globs_still_counts(self):
+        self.move_history()  # docs/handover-archive.md is in ARCHIVE_GLOBS, not in this DOC_GLOBS
+        code, output = self.run_configured(["docs/handover.md", "docs/lessons.md"])
+        self.assertEqual(code, 0, output)
+        self.assertIn("moved verbatim to an archive: 3 line(s)", output)
+
+    def test_changed_file_outside_scope_is_listed_not_ok(self):
+        self.write("docs/roadmap.md", "# Roadmap\n\n- M2: offline sync.\n")
+        self.write("docs/old plan.md", "# Old plan\n\n- Drop the importer.\n")
+        self.write("src/app.py", "BUDGET = 900\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                 "-c", "core.hooksPath=.git/no-hooks", "commit", "--quiet", "-m", "roadmap")
+        self.move_history()
+        self.write("docs/roadmap.md", "# Roadmap\n")
+        (self.root / "docs/old plan.md").unlink()
+        self.write("src/app.py", "BUDGET = 800\n")  # code changed alongside is not a skipped document
+        code, output = self.run_configured(["docs/handover.md", "docs/lessons.md"])
+        self.assertEqual(code, 1, output)
+        self.assertIn("not checked (outside MOVE_GLOBS and ARCHIVE_GLOBS):\n  docs/old plan.md\n  docs/roadmap.md\n",
+                      output)
+        self.assertIn("0 removed line(s) not archived, 2 changed document(s) not checked", output)
+        self.assertNotIn("src/app.py", output)
+        self.assertNotIn("check_moved: ok", output)
+        code, output = self.run_configured(["docs/handover.md", "docs/lessons.md"], '["docs/**/*.md"]')
+        self.assertEqual(code, 1, output)
+        self.assertIn("docs/roadmap.md:3: - M2: offline sync.", output)
+        self.assertIn("docs/old plan.md:3: - Drop the importer.", output)
+        self.assertIn("0 changed document(s) not checked", output)
+
+    def test_invalid_move_globs_is_a_configuration_error(self):
+        self.move_history()
+        code, output = self.run_configured(["docs/handover.md"], '"docs/**/*.md"')
+        self.assertEqual(code, 2, output)
+        self.assertIn("MOVE_GLOBS must be None or a list of glob strings", output)
+
+    def test_nothing_removed_is_not_ok(self):
+        self.write("docs/lessons.md", self.LESSONS + "- A new lesson.\n")
+        code, output = self.run_helper()
+        self.assertEqual(code, 1, output)
+        self.assertIn("check_moved: no removed line was checked", output)
+        self.assertNotIn("check_moved: ok", output)
+
 
 class GateShellLogTests(unittest.TestCase):
     def run_logged(self, command, timeout=60, before=b""):

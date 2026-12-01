@@ -82,6 +82,12 @@ ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be
 
 ## Changelog
 
+- 0.9.1: fixes from a field report (issue 6): `check_moved.py` has its own scope `MOVE_GLOBS` (default `DOC_GLOBS`),
+  always counts archive documents, lists changed documents outside its scope that lost lines as "not checked" and prints
+  "ok" only when at least one removed line was checked and nothing was skipped (before, a narrow `DOC_GLOBS` gave an
+  "ok" for files never examined); the `docker info` preflight example sends stdout to `/dev/null` so host details stay
+  out of the log; docs/08 notes `PYTHONUTF8=1` for host Python steps on Windows. Upgrade notes in [11](11-upgrading.md).
+
 - 0.9.0: lifecycle of local gate output, from a field report (issue 4): out dirs are stable per role
   (`tmp/gate-<role>`, never a numbered or per-brief name) in docs/02, briefs and roles; docs/08 separates per-run build
   output, logs, dependency caches and inputs that outlive runs, and rules out a container runtime's global prune as

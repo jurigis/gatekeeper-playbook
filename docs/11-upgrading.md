@@ -177,6 +177,14 @@ output under `tmp/gate-*`; it never touches dependency caches or container volum
 other templates, pass `--heavy` only where the stack file names a heavy sub-directory (today only `maven`), and look at its dry run before the first
 `--apply`. To keep the output of an out dir, add a `.keep` marker or move it out of `tmp/gate-*`.
 
+Since 0.9.1 [new]: `check_moved.py` has its own `CONFIGURE` block with `MOVE_GLOBS` (`None` = `DOC_GLOBS` of
+`check_docs.py`); documents matching `ARCHIVE_GLOBS` always count as archives. A project that keeps `DOC_GLOBS`
+narrow sets `MOVE_GLOBS` to every document a consolidation may touch. The helper now lists changed documents outside
+that scope that lost lines as "not checked" (code and config files are ignored) and exits 1, also when no removed line
+was checked; output from an older copy is evidence only for files in its `DOC_GLOBS`. The `docker info` preflight
+example is now `docker info >/dev/null` ([08](08-tooling-by-stack.md), "How to use", item 6); Windows projects prefix
+host Python steps with `PYTHONUTF8=1` (08, "Rules for every stack", item 3, "Windows output encoding").
+
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
 Starting at the current size for a smaller document leaves no room for the next ADR or handover line.
