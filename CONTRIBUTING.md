@@ -28,6 +28,24 @@ letters: that stays a review task (weak gate).
 4. Update the changelog in `docs/07-status-and-gaps.md` and, if a convention changes, the version in
    `plugin.json`, `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (keep versions equal).
 
+## Field reports
+
+Projects that use the playbook report observations (time, tokens, duplicated work, rules that did not fit)
+with the GitHub issue form "Field report" (`.github/ISSUE_TEMPLATE/field-report.yml`):
+
+- one issue per report, one numbered finding per observation;
+- bundled per milestone or at the end of an experiment; a bug that blocks work goes in right away as its
+  own issue;
+- each finding names phase or skill step, observation, evidence, proposal, verification method, size and
+  known overlaps with open proposals in `docs/07-status-and-gaps.md`;
+- cost evidence is wall time per gate run (from the gate log) and the number of gate runs and review or
+  fix rounds; agent tokens only if the host reports them, with the host named, because hosts count
+  differently;
+- the rules for new content above apply: no project-specific content, and a proposal without a
+  verification method stays open.
+
+The maintainer assigns FR numbers when findings are recorded as open proposals.
+
 ## Before every commit
 
 ```sh

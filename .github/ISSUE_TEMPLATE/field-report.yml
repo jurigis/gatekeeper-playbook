@@ -1,0 +1,62 @@
+name: Field report
+description: Observations from a project that uses the playbook (time, tokens, duplicated work, rules that did not fit).
+title: "Field report: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per report, one numbered finding per observation. Bundle findings per milestone or
+        at the end of an experiment; file a bug that blocks work as its own issue right away.
+        No project-specific content: no product or customer names, local paths, servers, personal data,
+        and no links to AI assistant sessions. See CONTRIBUTING.md, section "Field reports".
+  - type: input
+    id: version
+    attributes:
+      label: Playbook version and commit
+      description: Version from plugin.json and the commit the project adopted or upgraded to.
+      placeholder: "0.9.1 (5421a00)"
+    validations:
+      required: true
+  - type: input
+    id: period
+    attributes:
+      label: Observation period
+      description: Date or date range of the observations (YYYY-MM-DD).
+      placeholder: "2026-11-20 to 2026-12-03"
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Project kind and host
+      description: Generic project kind, stack and agent host, without names.
+      placeholder: "web service with a frontend plugin, TypeScript, Claude Code"
+    validations:
+      required: true
+  - type: textarea
+    id: findings
+    attributes:
+      label: Findings
+      description: |
+        Repeat the block per finding. Cost evidence, so reports stay comparable across projects:
+        wall time per gate run (from the gate log), number of gate runs and review or fix rounds;
+        agent tokens only if the host reports them, with the host named.
+        Size: S (one document or script), M (several documents, skill or templates), L (new mechanism).
+      value: |
+        ### 1. <short title>
+        - Phase or skill step:
+        - Observation:
+        - Evidence (wall time per gate run, runs, rounds, tokens if available):
+        - Proposal:
+        - Verification method (how a gate or review would detect a violation):
+        - Size (S/M/L):
+        - Overlaps (FR-x or issue, if known):
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: The report contains no project-specific content and no AI assistant session links.
+          required: true
