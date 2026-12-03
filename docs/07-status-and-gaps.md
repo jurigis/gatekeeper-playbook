@@ -82,6 +82,11 @@ ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be
 
 ## Changelog
 
+- Unreleased (repository process only, no version change): field report format, from issue 8: GitHub issue
+  form `.github/ISSUE_TEMPLATE/field-report.yml` and a "Field reports" section in CONTRIBUTING (one issue
+  per report, numbered findings, required fields, cost evidence as wall time per gate run and run/round
+  counts, tokens optional).
+
 - 0.9.1: fixes from a field report (issue 6): `check_moved.py` has its own scope `MOVE_GLOBS` (default `DOC_GLOBS`),
   always counts archive documents, lists changed documents outside its scope that lost lines as "not checked" and prints
   "ok" only when at least one removed line was checked and nothing was skipped (before, a narrow `DOC_GLOBS` gave an
