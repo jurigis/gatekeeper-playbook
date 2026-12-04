@@ -59,6 +59,24 @@ class RepositoryTests(unittest.TestCase):
             self.assertTrue(any("version differ" in item for item in findings))
             self.assertTrue(any("skill entry point" in item for item in findings))
 
+    def test_reviewer_briefs_need_evidence_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fields = "Gate logs: <a>\nEvidence already produced: <b>\nAssigned check: <c>\n"
+            good = ("# Briefs\n\n## Implementation brief\n\n```\nGoal: <x>\n```\n\n"
+                    "## Reviewer brief (read-only)\n\n```\nReview <diff>.\n" + fields + "```\n")
+            for name in check_repository.BRIEF_FILES:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(good, encoding="utf-8")
+            self.assertEqual(check_repository.check_briefs(root), [])
+            broken = good.replace("Assigned check: <c>\n", "")
+            (root / check_repository.BRIEF_FILES[0]).write_text(broken, encoding="utf-8")
+            findings = check_repository.check_briefs(root)
+            self.assertEqual(len(findings), 1)
+            self.assertIn("Assigned check:", findings[0])
+            (root / check_repository.BRIEF_FILES[1]).write_text("# Briefs\n", encoding="utf-8")
+            self.assertTrue(any("no reviewer brief" in item for item in check_repository.check_briefs(root)))
+
     def test_malformed_metadata_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

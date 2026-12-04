@@ -32,7 +32,13 @@ Return: changed files, checks run or skipped, open questions, follow-ups noticed
 
 ```
 Review <diff / files>. You are read-only; never change files or run state-changing git commands.
-Gate log: <path>. Do not run the full gate.
+Gate logs: <path of every quick-profile and --only run on this diff, and of the full run if one exists>.
+Do not run the full gate. If a gate the diff touches has no result in these logs (or this field is empty),
+report a brief defect "log path missing" to the lead, not "not checked".
+Evidence already produced: <script or command and log of each mechanical proof the lead ran (patch
+equivalence, byte identity, counts), without its conclusion; or "none">. Spot-check it; do not repeat it.
+Assigned check: <mechanical proofs only this reviewer runs, or "none">. Run no other mechanical proof;
+name a missing one as a finding.
 Read PROJECT_RULES.md and docs/lessons.md first, then only what the diff touches.
 For an OpenSpec change, trace each affected scenario to the diff and a test or recorded manual result.
 Attack, do not confirm: find bugs, regressions, contradictions with <docs>, missing tests,
@@ -48,7 +54,14 @@ List checked areas; "checked, no finding" only if there are none. No fixes, no p
 
 ```
 Review <diff> against docs/architecture.md and the checklist in your role file.
-Gate log: <path>. Do not run the full gate. Read the architecture/ratchet results in that log; report missing ones as not verified.
+Gate logs: <path of every quick-profile and --only run on this diff, and of the full run if one exists>.
+Do not run the full gate. If a gate the diff touches has no result in these logs (or this field is empty),
+report a brief defect "log path missing" to the lead, not "not checked".
+Evidence already produced: <script or command and log of each mechanical proof the lead ran (patch
+equivalence, byte identity, counts), without its conclusion; or "none">. Spot-check it; do not repeat it.
+Assigned check: <mechanical proofs only this reviewer runs, or "none">. Run no other mechanical proof;
+name a missing one as a finding.
+Read the architecture/ratchet results in those logs; a result only the full gate produces is not verified.
 Report: module-boundary
 violations, new/changed interfaces without validation, contract test or ADR, naming vs glossary, duplication,
 patches/flags without expiry, swallowed errors, dependencies without tested fallback, performance risks at

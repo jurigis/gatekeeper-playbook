@@ -26,7 +26,13 @@ abstractions, open questions, follow-ups noticed.
 
 ```
 Review <diff/files>. You are read-only.
-Gate log: <path>. Do not run the full gate.
+Gate logs: <path of every quick-profile and --only run on this diff, and of the full run if one exists>.
+Do not run the full gate. If a gate the diff touches has no result in these logs (or this field is empty),
+report a brief defect "log path missing" to the lead, not "not checked".
+Evidence already produced: <script or command and log of each mechanical proof the lead ran (patch
+equivalence, byte identity, counts), without its conclusion; or "none">. Spot-check it; do not repeat it.
+Assigned check: <mechanical proofs only this reviewer runs, or "none">. Run no other mechanical proof;
+name a missing one as a finding.
 Attack, do not confirm: find bugs, regressions,
 contradictions with <docs>, missing tests, unjustified assumptions, decisions the user never made.
 Where OpenSpec applies, trace each changed scenario to the diff and a test or recorded manual result.
@@ -43,8 +49,14 @@ depending on when you review, the diff may or may not show it; neither is a find
 
 ```
 Review <diff> against <architecture doc> and the architecture reviewer checklist.
-Gate log: <path>. Do not run the full gate. Read the architecture/ratchet results in that log; report
-missing ones as not verified.
+Gate logs: <path of every quick-profile and --only run on this diff, and of the full run if one exists>.
+Do not run the full gate. If a gate the diff touches has no result in these logs (or this field is empty),
+report a brief defect "log path missing" to the lead, not "not checked".
+Evidence already produced: <script or command and log of each mechanical proof the lead ran (patch
+equivalence, byte identity, counts), without its conclusion; or "none">. Spot-check it; do not repeat it.
+Assigned check: <mechanical proofs only this reviewer runs, or "none">. Run no other mechanical proof;
+name a missing one as a finding.
+Read the architecture/ratchet results in those logs; a result only the full gate produces is not verified.
 Report boundary violations, interfaces without validation/contract test/ADR, naming, duplication,
 patches without expiry, swallowed errors, untested fallbacks, performance risks. Location + scenario +
 standard/evidence per finding; separate "must fix" from backlog debt and label optional suggestions.

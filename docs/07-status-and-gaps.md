@@ -50,7 +50,7 @@ project with a web plugin; FR-20 to FR-27 a field report of a project upgrading 
 | FR-12 | Operations/infrastructure as a project type in docs/06 (home for FR-1, FR-2, FR-8) | M | open |
 | FR-16 | Wording first for changes whose substance is text (prompts, user-facing strings, rules): draft, short review of the text, user decisions, then implementation (skill Phase 2/3, docs/02) | S | open |
 | FR-17 | Single source for rules: role files, glossary and concept docs link to the rule instead of restating it; consolidation step (3) names them; a restated rule is a review finding (docs/02, adversarial reviewer) | M | open |
-| FR-18 | Reviews: the brief names evidence the lead already produced (script and log) for spot checks, without a verdict; re-review covers changed areas only, without a gate run, with a short answer; user decisions surfaced by reviews are asked in one round before the fix round (skill Phase 5/6, brief templates) | S | open |
+| FR-18 | Reviews: re-review covers changed areas only, without a gate run, with a short answer; user decisions surfaced by reviews are asked in one round before the fix round (skill Phase 5/6, brief templates). The evidence part (brief names evidence the lead already produced) was done in 0.10.0 | S | open |
 | FR-19 | Path-based gate selection while iterating, by project ADR only; the full run before commit stays mandatory (docs/08 note) | S | open |
 | FR-26 | Stale backlog references: optional `BACKLOG_ID_PATTERN` in `check_docs.py`; warn when an active document cites a backlog ID that exists only in an archive (mirrors "unknown decision"; detecting "still called open" in prose is not checkable). Costs every adopter a merge outside CONFIGURE | M | open |
 | FR-27 | Reduced gate for docs-only diffs: opt-in by project ADR, `check.py --docs-only` refuses the mode unless every changed path matches a docs path list, runs the docs steps plus the quick profile; CI keeps the full run. Maintainer decision (2026-11-30): the full gate stays mandatory until a second project asks; overlaps FR-19 | M | open |
@@ -82,7 +82,16 @@ ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be
 
 ## Changelog
 
-- Unreleased (repository process only, no version change): field report format, from issue 8: GitHub issue
+- 0.10.0: review evidence, from a field report (issue 10, first part of FR-18): every reviewer brief lists the logs
+  of all quick-profile and `--only` runs on the diff ("Gate logs"), the mechanical proofs the lead already ran with
+  script and log but without the conclusion ("Evidence already produced", for spot checks) and the one mechanical
+  proofs only that reviewer runs ("Assigned check"); each proof (patch equivalence, byte identity, counts) has one
+  owner per review round. A gate the diff touches without a result in the named logs is reported as a brief defect
+  "log path missing", not as "not checked" (skill Phase 5, docs/02, briefs, adversarial and architecture roles). `check_repository.py` fails a
+  reviewer brief template without the three fields. The issue's path-based quick profile stays open under FR-19.
+  Upgrade notes in [11](11-upgrading.md).
+
+- Between 0.9.1 and 0.10.0 (repository process only, no version change): field report format, from issue 8: GitHub issue
   form `.github/ISSUE_TEMPLATE/field-report.yml` and a "Field reports" section in CONTRIBUTING (one issue
   per report, numbered findings, required fields, cost evidence as wall time per gate run and run/round
   counts, tokens optional).

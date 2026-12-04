@@ -23,7 +23,7 @@ review skills merely because a fallback names them.
 Read-only role text is a behavioural constraint, not a sandbox. Claude Bash access can write files;
 Codex agents inherit the parent's permissions and cannot create a separate read-only sandbox through
 their custom agent file. If enforced isolation is required, run a separately restricted session or
-environment. Reviewers read the gate log the lead gives them and do not run the full gate; they run no
+environment. Reviewers read the gate logs the lead gives them and do not run the full gate; they run no
 checks that write caches into product directories. Implementers and QA use separate output directories.
 Report missing isolation as a weak gate.
 

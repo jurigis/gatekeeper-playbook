@@ -101,8 +101,12 @@ Before any review the quick profile is green and the lead has read its log (or r
 ## Phase 5: Review the diff
 
 For S, the lead may check the diff against the acceptance criteria. For M/L, send independent reviews
-in parallel. Give reviewers the diff, files, criteria and the gate-log path (reviewer briefs in
+in parallel. Give reviewers the diff, files, criteria and the gate-log paths (reviewer briefs in
 `references/brief-template.md`). Reviewers never run the full gate; read-only commands are fine.
+**Review evidence [new]:** every reviewer brief lists the log of each quick-profile and `--only` run on the
+diff. Each mechanical proof (patch equivalence, byte identity, counts) has one owner: the lead runs it
+once and names script and log under "Evidence already produced", without its conclusion, or exactly one
+reviewer gets it as "Assigned check". Before sending parallel briefs, check that no proof appears in two.
 
 For an OpenSpec change, include its validation output and the gate log (quick profile, or the fallback
 full run). Trace each

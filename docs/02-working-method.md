@@ -59,7 +59,7 @@ permission change follows the L path. Run the project checks at every size.
 | 2 Plan | visible approach, risks, tests, **refactoring share** (§ below), migration risk | concise plan before edits | inline before edits | planner (role or generic planning tool) when available; otherwise inline |
 | 3 Implement | bugfix: failing test first; implementer reports only with a green quick profile (without one: the full gate with its own out dir) and its log path [new] | lead may edit directly [new] | brief the implementer | brief the implementer |
 | 4 Verify | quick profile (or fallback full run) green and its log read before any review [new]; read the real output | quick optional; the one full run follows in phase 6 | yes | yes |
-| 5 Review | inspect the diff against the acceptance criteria; reviewers get the gate-log path and never run the full gate [new] | focused diff check by the lead | independent adversarial and architecture reviews plus applicable specialists | as for M |
+| 5 Review | inspect the diff against the acceptance criteria; reviewers get the gate-log paths and assigned checks and never run the full gate [new] | focused diff check by the lead | independent adversarial and architecture reviews plus applicable specialists | as for M |
 | 6 Findings | fix confirmed ones, check disputed ones against the code, rest to the backlog; quick profile again, re-review changed areas; phase 8 docs written; then one full gate run on the final diff [new] | fixes from the diff check, then the only full run | | |
 | 7 Report | what, how checked, findings, risks, open questions, **what was not done** | follow project commit rule | follow project commit rule | wait for approval |
 | 8 Commit + handover | small, thematic commits; handover (current state only), decisions, lessons; IT concept only if structure, security, privacy, operations or fallbacks changed | | | |
@@ -80,8 +80,15 @@ implementer's own out dir instead in steps 1 and 2, and reviewers get that log.
    when that run is green, naming the log path.
 2. **Verify:** before any review that run is green and the lead has read its log (or runs it itself).
    Red: fix; never review a red build.
-3. **Review:** reviewers get the diff and the gate-log path. They never run the full gate; read-only
-   commands are fine.
+3. **Review:** reviewers get the diff and the log paths of every quick-profile and `--only` run on it. They
+   never run the full gate; read-only commands are fine. Each mechanical proof (patch equivalence, byte
+   identity, counts) runs once: by the lead, named in the briefs as evidence (script and log, no
+   conclusion) for spot checks, or by exactly one reviewer as its assigned check [new]. A gate the diff
+   touches without a result in the named logs is reported as a brief defect "log path missing", not as
+   "not checked"; results only the full gate produces stay "not verified".
+   *How to verify:* every reviewer brief has the fields "Gate logs", "Evidence already produced" and
+   "Assigned check" (brief templates, repository check); no mechanical proof appears in two briefs of
+   one review round (review of the briefs, weak gate).
 4. **Fix:** fix confirmed findings, run the quick profile again (if the project has one) and re-review
    only the changed areas, without a full run.
 5. **Final run:** the phase 8 docs (handover, decisions, backlog, lessons, changelog) are part of the
