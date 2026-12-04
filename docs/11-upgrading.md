@@ -185,6 +185,10 @@ was checked; output from an older copy is evidence only for files in its `DOC_GL
 example is now `docker info >/dev/null` ([08](08-tooling-by-stack.md), "How to use", item 6); Windows projects prefix
 host Python steps with `PYTHONUTF8=1` (08, "Rules for every stack", item 3, "Windows output encoding").
 
+Since 0.10.0 [new]: reviewer briefs have the fields "Gate logs" (every quick-profile and `--only` log on the diff),
+"Evidence already produced" and "Assigned check" ([02](02-working-method.md#when-the-gate-runs-new), step 3). Upgrade
+the project's briefs and the adversarial and architecture role files together; no script changes.
+
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
 Starting at the current size for a smaller document leaves no room for the next ADR or handover line.

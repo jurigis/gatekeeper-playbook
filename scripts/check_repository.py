@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check local Markdown link targets, plugin metadata and role adapters with the standard library.
+"""Check local Markdown link targets, plugin metadata, role adapters and reviewer brief fields (stdlib only).
 
 Checks Markdown under the root, docs/, skills/ and templates/ (including new files).
 Code fences and inline code are excluded. Remote URLs and heading fragments are not validated;
@@ -15,6 +15,9 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r'\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 INLINE_CODE = re.compile(r"(`+).*?\1")
+BRIEF_FILES = ("templates/briefs.md", "skills/gate-run/references/brief-template.md")
+REVIEW_FIELDS = ("Gate logs:", "Evidence already produced:", "Assigned check:")
+REVIEW_BRIEF = re.compile(r"^## ([^\n]*review[^\n]*)\n+```\n(.*?)\n```", re.IGNORECASE | re.MULTILINE | re.DOTALL)
 
 
 def check_links(root):
@@ -121,17 +124,33 @@ def check_adapters(root):
     return findings
 
 
+def check_briefs(root):
+    """Every reviewer brief names gate logs, evidence already produced and its assigned check."""
+    findings = []
+    for name in BRIEF_FILES:
+        briefs = REVIEW_BRIEF.findall((root / name).read_text(encoding="utf-8"))
+        if not briefs:
+            findings.append(f"{name}: no reviewer brief found")
+        for heading, body in briefs:
+            lines = [line.strip() for line in body.splitlines()]
+            for field in REVIEW_FIELDS:
+                if not any(line.startswith(field) for line in lines):
+                    findings.append(f"{name}: '{heading}' lacks the field {field}")
+    return findings
+
+
 def main():
     try:
         findings, count = check_links(ROOT)
         findings.extend(check_metadata(ROOT))
         findings.extend(check_adapters(ROOT))
+        findings.extend(check_briefs(ROOT))
     except (OSError, UnicodeError, ValueError) as error:
         print(f"repository: unable to complete checks: {error}", file=sys.stderr)
         return 1
     for finding in findings:
         print(finding)
-    print(f"repository: {count} Markdown documents, metadata/adapters checked, {len(findings)} finding(s)")
+    print(f"repository: {count} Markdown documents, metadata/adapters/briefs checked, {len(findings)} finding(s)")
     return 1 if findings else 0
 
 

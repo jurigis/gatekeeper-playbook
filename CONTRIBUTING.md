@@ -54,7 +54,8 @@ python -B scripts/check.py
 
 Requires Python 3.12+, Git and Claude Code CLI (CI installs version 2.1.330).
 The command installs nothing and requires no API key. It runs the language gate (including new,
-non-ignored files), local inline Markdown link target checks, plugin metadata consistency checks,
+non-ignored files), local inline Markdown link target checks, plugin metadata consistency checks, the
+reviewer brief fields (gate logs, evidence already produced, assigned check),
 regression tests, `claude plugin validate .`, and whitespace checks for unstaged and staged diffs.
 Missing tools and failed checks
 fail the command. Run it locally and in CI with the same arguments.
