@@ -31,6 +31,11 @@ Rules this script enforces:
   - Quick profile [new]: --quick runs only the steps marked "quick": True, in STEPS order, for feedback while
     working. It is labelled a partial run; the full gate still runs once on the final diff before commit.
     --quick without any quick step is a configuration error, and --quick cannot be combined with --only.
+  - Scoped quick profile [new]: when quick steps declare "paths", --quick runs a step with "paths" only if a
+    changed file (working tree, index and untracked files against HEAD) matches one of them; steps without
+    "paths" always run. Every quick step runs when the changed files are unknown (git failed), when there are
+    none, or when one matches no step's "paths". Unselected steps are named in the log and the summary. The
+    full run and --only ignore "paths": the full gate on the final diff is never scoped.
   - Preflight [new]: a service a selected step "needs" (PREFLIGHT, e.g. a Docker daemon) is checked before the
     first step; if it is not available, no step runs and the run exits 1 with "environment not ready" and a hint.
   - Steps run from the project root, in order, in a POSIX shell (see gate_shell.py: /bin/sh on Linux and macOS, Git for
@@ -38,6 +43,8 @@ Rules this script enforces:
 """
 import argparse
 import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -57,6 +64,13 @@ import gate_shell  # scripts/gate_shell.py: same POSIX shell on Linux, macOS and
 #            cheap); never build, e2e, audit, scans or steps that download tools at run time. Mark steps from
 #            the measured seconds in a full run's summary (cold cache too), not from assumptions (docs/08).
 #            Quick = feedback, not a substitute for the full gate.
+#   paths    optional [new]: globs of the files this step checks, relative to the git repository root
+#            ("**" any depth, "*" and "?" within one directory), e.g. ["backend/**", "pom.xml"]. In --quick the
+#            step runs only if a changed file matches; every quick step runs if a changed file matches no
+#            step's paths. Steps without paths always run. The full run and --only ignore paths. Opt-in by
+#            project ADR; list shared build files (root build config, lock files) under every step they affect,
+#            give the docs step the documents (e.g. ["docs/**", "*.md"]: the handover changes in every step),
+#            and never use "**" (it matches everything and removes the fail-safe).
 #
 # Ready-made, verified blocks for Node/TypeScript, Python, Java/Kotlin and Go: docs/08-tooling-by-stack.md.
 # The entries below are placeholders; replace them with your stack's tools and delete what does not apply.
@@ -112,6 +126,9 @@ def validate():
             config_error(f"step '{step['name']}' still contains an unreplaced placeholder: {step['command']}")
         if not isinstance(step.get("quick", False), bool):
             config_error(f"step '{step['name']}' has a non-boolean \"quick\" value: {step['quick']!r}")
+        paths = step.get("paths", ["-"])
+        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
+            config_error(f"step '{step['name']}' has \"paths\" {paths!r}; use a non-empty list of glob strings")
     for check in PREFLIGHT:
         if (not isinstance(check, dict) or not isinstance(check.get("name"), str) or not check["name"]
                 or not isinstance(check.get("command"), str) or not check["command"].strip()
@@ -171,15 +188,19 @@ def main():
     if args.list:
         for s in steps:
             tag = "[quick] " if s.get("quick") else ""
+            tag += f"[paths: {', '.join(s['paths'])}] " if "paths" in s else ""
             print(f"{s['name']:<12} {tag}{'[SKIPPED: ' + s['skip'] + ']' if 'skip' in s else s['command']}")
         return
 
+    scope = (None, [])
+    if args.quick:
+        steps, *scope = scope_quick(steps, args.out_dir)
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
     # a partial run never overwrites the evidence of the last full run
     log_name = "check-quick.log" if args.quick else "check-partial.log" if args.only else "check.log"
     log_path = Path(args.out_dir) / log_name
     log_path.write_bytes(b"")
-    code = run_steps(steps, args, Echo(log_path), log_path)
+    code = run_steps(steps, args, Echo(log_path), log_path, scope)
     if code:
         sys.exit(code)
 
@@ -195,6 +216,64 @@ def select_steps(args):
                          "(a quick profile without gates would be green by accident)")
         return steps
     return [s for s in STEPS if not args.only or s["name"] in args.only]
+
+
+def glob_match(path, pattern):
+    """Match a POSIX path against a glob: "**" spans directories, "*" and "?" stay within one."""
+    regex, index = "", 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            regex, index = regex + "(?:.*/)?", index + 3
+        elif pattern.startswith("**", index):
+            regex, index = regex + ".*", index + 2
+        elif pattern[index] in "*?":
+            regex, index = regex + ("[^/]*" if pattern[index] == "*" else "[^/]"), index + 1
+        else:
+            regex, index = regex + re.escape(pattern[index]), index + 1
+    return re.fullmatch(regex, path) is not None
+
+
+def changed_files(cwd=None):
+    """Files that differ from HEAD (staged, unstaged, deleted, both sides of a rename, untracked), relative
+    to the repository root and sorted; None if git cannot tell (no repository, no commit yet, git missing)."""
+    commands = (["git", "diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
+                ["git", "ls-files", "--others", "--exclude-standard", "--full-name", "-z"])
+    files = set()
+    for command in commands:
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode != 0:
+            return None
+        files.update(name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name)
+    return sorted(files)
+
+
+def scope_quick(steps, out_dir):
+    """Narrow quick steps by their "paths" to the changed files. Return (steps, note, unselected names).
+    Files under this run's out dir (gate output, e.g. an out dir that is not ignored) never count as changed."""
+    if not any("paths" in s for s in steps):
+        return steps, None, []
+    changed = changed_files()
+    if changed is not None:
+        own = Path(out_dir).as_posix().strip("/") + "/"
+        changed = [f for f in changed if not f.startswith(own)]
+    if changed is None:
+        reason = "changed files unknown (git diff failed)"
+    elif not changed:
+        reason = "no changed files"
+    else:
+        outside = [f for f in changed if not any(glob_match(f, p) for s in steps for p in s.get("paths", []))]
+        reason = ("changed path(s) outside every step's paths: " + ", ".join(outside[:5])
+                  + (f" (+{len(outside) - 5} more)" if len(outside) > 5 else "")) if outside else None
+    if reason:
+        return steps, f"check: quick profile not scoped: {reason}; all quick steps run", []
+    selected = [s for s in steps if "paths" not in s or any(glob_match(f, p) for f in changed for p in s["paths"])]
+    unselected = [s["name"] for s in steps if s not in selected]
+    note = (f"check: scoped quick profile: {len(changed)} changed file(s); "
+            f"not selected (no changed path): {', '.join(unselected) or 'none'}")
+    return selected, note, unselected
 
 
 def preflight(steps, env, say, log_path):
@@ -218,10 +297,13 @@ def preflight(steps, env, say, log_path):
     return not missing
 
 
-def run_steps(steps, args, say, log_path):
-    """Run the steps, write the summary and return the exit code."""
+def run_steps(steps, args, say, log_path, scope=(None, [])):
+    """Run the steps, write the summary and return the exit code. scope: (note, unselected) of --quick."""
+    note, unselected = scope
     say(f"check: log: {log_path.as_posix()}")
     say(f"check: shell: {gate_shell.describe()}")
+    if note:
+        say(note)
     env = dict(os.environ, GATE_OUT_DIR=args.out_dir)
     if not preflight(steps, env, say, log_path):
         return 1
@@ -240,6 +322,8 @@ def run_steps(steps, args, say, log_path):
     say("\n--- gate summary ---")
     for name, status, seconds in results:
         say(f"{name:<12} {status:<28} {seconds:6.1f}s")
+    for name in unselected:
+        say(f"{name:<12} {'not selected (no changed path)':<28}")
     not_run = [s["name"] for s in steps if s["name"] not in {r[0] for r in results}]
     if not_run:
         say(f"not run (fail-fast): {', '.join(not_run)}")
@@ -254,7 +338,9 @@ def run_steps(steps, args, say, log_path):
     if skipped:
         say(f"check: INCOMPLETE: skipped gates: {', '.join(skipped)}")
         return 1
-    if args.quick:
+    if args.quick and unselected:
+        say(f"check: scoped quick profile passed (partial run; not a full gate; not selected: {', '.join(unselected)})")
+    elif args.quick:
         say("check: quick profile passed (partial run; not a full gate)")
     elif args.only:
         say("check: selected gates passed (partial run with --only; not a full gate)")

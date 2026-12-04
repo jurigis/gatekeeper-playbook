@@ -189,6 +189,12 @@ Since 0.10.0 [new]: reviewer briefs have the fields "Gate logs" (every quick-pro
 "Evidence already produced" and "Assigned check" ([02](02-working-method.md#when-the-gate-runs-new), step 3). Upgrade
 the project's briefs and the adversarial and architecture role files together; no script changes.
 
+Since 0.11.0 [new]: `check.py` accepts an optional `"paths"` list per step (scoped quick profile,
+[08](08-tooling-by-stack.md), "How to use", item 7). Merge the template outside `CONFIGURE`; a project without
+`"paths"` behaves as before. To use it, add `"paths"` to the quick steps of each area and to the docs step (its documents,
+including the handover), list shared build inputs under every step they affect, and record the mapping in an ADR. Scoped runs only skip steps in `--quick`; nothing changes
+for the full gate or CI.
+
 When adding `check_docs.py` or upgrading from a copy without `DOC_BUDGETS`, set each `DOC_BUDGETS` entry to the playbook default where the
 document is smaller than that default, and to the file's current size (LF bytes) rounded up only where it is larger.
 Starting at the current size for a smaller document leaves no room for the next ADR or handover line.

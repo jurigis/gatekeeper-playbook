@@ -73,7 +73,9 @@ deletion) need the human's explicit approval, anew each time.
 The full gate is slow, so it runs once per final diff; a quick profile (cheap gates plus unit tests,
 `check.py --quick`, log `<out-dir>/check-quick.log`, labelled a partial run) covers the loop before it.
 A project without a quick profile (or whose gate command has no `--quick`) uses the full gate with the
-implementer's own out dir instead in steps 1 and 2, and reviewers get that log.
+implementer's own out dir instead in steps 1 and 2, and reviewers get that log. A project may scope the quick
+profile to the changed paths by ADR ([08](08-tooling-by-stack.md), "How to use", item 7) [new]; the full run
+is never scoped.
 
 1. **Implement:** the implementer runs the check command the brief names: the quick profile
    (`--quick --out-dir tmp/gate-<role>`), or without one the full gate with its own out dir. It reports only

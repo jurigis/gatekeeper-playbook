@@ -22,7 +22,7 @@ adoption path for existing projects with baseline.
 ## Known gaps and open points
 
 - **Concrete tools:** a first mapping exists for Node/TypeScript, Python, Java/Kotlin and Go ([08](08-tooling-by-stack.md)): verified against sample projects in Docker, never in a real project, all **[new]**. Exception: Maven (Java) was verified in a real project on a dirty tree and twice in a row, still **[new]** (no milestone yet). Missing: other stacks (Rust, C#/.NET, PHP, mobile), a verified OWASP dependency-check, JVM licence check, Kotlin on Maven, Maven ratchet metrics, the Linux/macOS branch of the Maven Docker helper, golangci-lint v1, macOS (never run on a Mac), terminating the child processes of a timed-out command on Windows (works on Linux and macOS, best effort on Windows), and a run inside GitHub Actions.
-- **Scripts:** the three core scripts are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. The consolidation helper `templates/scripts/check_moved.py` and the `PREFLIGHT` checks of `check.py` [new] are tested only by the playbook tests, never in a real project. The cleanup helper `templates/scripts/clean_tmp.py` [new] was used in one real project before it became a template; its `--heavy` option is tested only by the playbook tests (symlink cases on Linux, junction cases on Windows), the Python version check also once by hand on Python 3.8 in Docker; never run on macOS. Flag expiry is not checked separately; flags need a backlog entry.
+- **Scripts:** the three core scripts are available as templates, each tested only with synthetic data (never yet in a real project): gate command `templates/scripts/check.py`, baseline/ratchet `templates/scripts/ratchet.py`, docs gate `templates/scripts/check_docs.py` (placeholders, links, quoted paths, lessons length, backlog expiry). The optional pre-commit hook template `templates/scripts/pre-commit` is tested only in a scratch repository by the playbook test, never in a real project. The consolidation helper `templates/scripts/check_moved.py` the `PREFLIGHT` checks and the scoped quick profile (`"paths"`) of `check.py` [new] are tested only by the playbook tests, never in a real project. The cleanup helper `templates/scripts/clean_tmp.py` [new] was used in one real project before it became a template; its `--heavy` option is tested only by the playbook tests (symlink cases on Linux, junction cases on Windows), the Python version check also once by hand on Python 3.8 in Docker; never run on macOS. Flag expiry is not checked separately; flags need a backlog entry.
 - **CI:** a GitHub Actions template exists (`templates/ci/github-actions-check.yml`, runs the gate command; YAML syntax checked, never run on GitHub). Other CI systems (GitLab CI, etc.) have no template; they only need to call the same gate command. Not covered: deploy/release pipelines.
 - **Concurrent full gate runs:** "never two full runs in one working tree at once" is secured by review only; `check.py` has no lock (a lock left behind by a killed run would block the gate, notably on Windows). Parallel quick runs in one tree (for example unit tests writing coverage or build output into the tree) are not prevented either. Revisit if the rule is broken in practice.
 - **Guideline values** (400 lines, 60-line function, complexity 10) are starting values, not law; adapt per project via ADR.
@@ -51,9 +51,8 @@ project with a web plugin; FR-20 to FR-27 a field report of a project upgrading 
 | FR-16 | Wording first for changes whose substance is text (prompts, user-facing strings, rules): draft, short review of the text, user decisions, then implementation (skill Phase 2/3, docs/02) | S | open |
 | FR-17 | Single source for rules: role files, glossary and concept docs link to the rule instead of restating it; consolidation step (3) names them; a restated rule is a review finding (docs/02, adversarial reviewer) | M | open |
 | FR-18 | Reviews: re-review covers changed areas only, without a gate run, with a short answer; user decisions surfaced by reviews are asked in one round before the fix round (skill Phase 5/6, brief templates). The evidence part (brief names evidence the lead already produced) was done in 0.10.0 | S | open |
-| FR-19 | Path-based gate selection while iterating, by project ADR only; the full run before commit stays mandatory (docs/08 note) | S | open |
 | FR-26 | Stale backlog references: optional `BACKLOG_ID_PATTERN` in `check_docs.py`; warn when an active document cites a backlog ID that exists only in an archive (mirrors "unknown decision"; detecting "still called open" in prose is not checkable). Costs every adopter a merge outside CONFIGURE | M | open |
-| FR-27 | Reduced gate for docs-only diffs: opt-in by project ADR, `check.py --docs-only` refuses the mode unless every changed path matches a docs path list, runs the docs steps plus the quick profile; CI keeps the full run. Maintainer decision (2026-11-30): the full gate stays mandatory until a second project asks; overlaps FR-19 | M | open |
+| FR-27 | Reduced gate for docs-only diffs: opt-in by project ADR, `check.py --docs-only` refuses the mode unless every changed path matches a docs path list, runs the docs steps plus the quick profile; CI keeps the full run. Maintainer decision (2026-11-30): the full gate stays mandatory until a second project asks; FR-19 (scoped quick profile) was done in 0.11.0 and never scopes the full run | M | open |
 
 ## Maintenance of the playbook
 
@@ -81,6 +80,15 @@ OWASP guidance. Third-party tools are only named and invoked, never bundled: git
 ArchUnit, CycloneDX; each stays under its own licence. Further sources are to be added here if they are identified.
 
 ## Changelog
+
+- 0.11.0: scoped quick profile (FR-19, issue 10, finding 3): a quick step in `check.py` may declare `"paths"` (globs
+  relative to the repository root); `--quick` runs it only when a file changed against `HEAD` (working tree, index,
+  untracked) matches. Steps without `"paths"` always run; every quick step runs when a changed file matches no step's
+  paths, when nothing changed or when git cannot tell. The log and summary name the scope and the unselected steps.
+  The full run and `--only` ignore `"paths"`. Opt-in by project ADR (docs/08 item 7, docs/02). Measured case from the
+  report: about 11 of 12 minutes of quick-profile time went to backend gates on a frontend-only change. FR-27 (reduced
+  full gate for docs-only diffs) stays open: this change never scopes the full run. Upgrade notes in
+  [11](11-upgrading.md).
 
 - 0.10.0: review evidence, from a field report (issue 10, first part of FR-18): every reviewer brief lists the logs
   of all quick-profile and `--only` runs on the diff ("Gate logs"), the mechanical proofs the lead already ran with
