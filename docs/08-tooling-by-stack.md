@@ -40,6 +40,21 @@ line is the value ([`templates/scripts/check.py`](../templates/scripts/check.py)
    `GATE_SHELL=cmd` write `>NUL`). Before the first step, `check.py` runs the checks the selected steps need; if one
    fails, no step runs and the run exits 1 with "environment not ready" instead of failing mid-run. *How to verify:*
    T tests in the playbook (failed check runs no step, `--quick` checks only what its steps need).
+7. **Scoped quick profile [new], opt-in by ADR:** in a project whose areas have separate gates (for example a
+   backend and a frontend plugin), a quick step can declare `"paths"`: globs relative to the git repository root
+   (`**` any depth, `*` within one directory), e.g. `"paths": ["backend/**", "pom.xml"]`. `--quick` then runs such a
+   step only if a changed file matches; changed files are the working tree, index and untracked files against `HEAD`.
+   Steps without `"paths"` always run. Fail-safe: every quick step runs when a changed file
+   matches no step's `"paths"` (root build config, CI files, a new top-level folder), when nothing changed or when git
+   cannot tell; files under the run's own out dir never count. The log names the scope and lists the steps "not selected (no changed path)". The full run and
+   `--only` ignore `"paths"`; the full gate on the final diff is never scoped. Every file a normal iteration touches
+   must fall under some step's `"paths"`: the docs step declares the documents (e.g. `["docs/**", "*.md"]`), because
+   the handover's "In progress" entry changes during every M/L step and would otherwise turn scoping off. Never use
+   `"**"`: it covers every file and removes the fail-safe. List shared inputs (root build file, lock files, shared
+   config) under every step they affect, and record the mapping in an ADR with the measured
+   durations that justify it (item 5). *How to verify:* T tests in the playbook (a frontend-only diff starts no
+   backend step, an unmatched path starts every step, the full run ignores `"paths"`); review checks the mapping
+   against the build files (weak gate).
 
 ## Overview: gate to tool
 

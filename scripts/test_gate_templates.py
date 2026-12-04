@@ -115,6 +115,7 @@ class GateTests(unittest.TestCase):
                         self.existing_logs = {n: (Path(directory) / n).read_text(encoding="utf-8")
                                               for n in (existing_logs or {})}
                         self.log_paths = [call.kwargs.get("log_path") for call in runner.call_args_list]
+                        self.commands = [call.args[0] for call in runner.call_args_list]
                         self.other_logs = sorted(p.name for p in Path(directory).glob("*.log") if p.name != name)
                         return code, output.getvalue(), runner.call_count
 
@@ -330,6 +331,132 @@ class GateTests(unittest.TestCase):
         code, output, _ = self.run_gate(self.QUICK_STEPS, ["--list", "--quick"])
         self.assertEqual(code, 0)
         self.assertEqual([line.split()[0] for line in output.splitlines()], ["lint", "test"])
+
+    SCOPED_STEPS = [
+        {"name": "be-lint", "command": "be-lint", "quick": True, "paths": ["backend/**", "pom.xml"]},
+        {"name": "be-test", "command": "be-test", "quick": True, "paths": ["backend/**", "pom.xml"]},
+        {"name": "fe-lint", "command": "fe-lint", "quick": True, "paths": ["plugin/**"]},
+        {"name": "docs", "command": "docs", "quick": True, "paths": ["docs/**", "*.md"]},
+        {"name": "always", "command": "always", "quick": True},
+        {"name": "build", "command": "build", "paths": ["backend/**"]},
+    ]
+
+    def run_scoped(self, changed, arguments=("--quick",), result=(0, "", "")):
+        with patch.object(check, "changed_files", return_value=changed):
+            return self.run_gate(self.SCOPED_STEPS, list(arguments), result=result)
+
+    def test_scoped_quick_skips_steps_without_changed_path(self):
+        # the issue's case: a frontend change while the handover holds the "In progress" entry
+        code, output, calls = self.run_scoped(["docs/handover.md", "plugin/src/a.php", "plugin/widget.js"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.commands, ["fe-lint", "docs", "always"])
+        self.assertIn("check: scoped quick profile: 3 changed file(s); not selected (no changed path): "
+                      "be-lint, be-test", self.log_text)
+        self.assertIn("be-lint      not selected", self.log_text)
+        self.assertIn("check: scoped quick profile passed (partial run; not a full gate; not selected: "
+                      "be-lint, be-test)", output)
+
+    def test_scoped_quick_runs_a_step_when_one_path_matches(self):
+        code, _, _ = self.run_scoped(["plugin/widget.js", "pom.xml"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.commands, ["be-lint", "be-test", "fe-lint", "always"])
+
+    def test_glob_star_stays_in_one_directory(self):
+        steps = [{"name": "root-md", "command": "root-md", "quick": True, "paths": ["*.md"]},
+                 {"name": "any-md", "command": "any-md", "quick": True, "paths": ["**/*.md"]}]
+        with patch.object(check, "changed_files", return_value=["docs/a.md"]):
+            code, _, _ = self.run_gate(steps, ["--quick"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.commands, ["any-md"])
+
+    def test_handover_outside_every_path_turns_scoping_off(self):
+        steps = [dict(s) for s in self.SCOPED_STEPS]
+        del steps[3]["paths"]  # docs step without its documents: the handover matches no step
+        with patch.object(check, "changed_files", return_value=["docs/handover.md", "plugin/widget.js"]):
+            code, _, _ = self.run_gate(steps, ["--quick"])
+        self.assertEqual((code, self.commands), (0, ["be-lint", "be-test", "fe-lint", "docs", "always"]))
+        self.assertIn("outside every step's paths: docs/handover.md", self.log_text)
+
+    def test_unmatched_changed_path_runs_every_quick_step(self):
+        code, output, _ = self.run_scoped(["plugin/widget.js", ".github/workflows/ci.yml"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.commands, ["be-lint", "be-test", "fe-lint", "docs", "always"])
+        self.assertIn("check: quick profile not scoped: changed path(s) outside every step's paths: "
+                      ".github/workflows/ci.yml", self.log_text)
+        self.assertIn("check: quick profile passed (partial run; not a full gate)", output)
+
+    def test_own_out_dir_does_not_count_as_changed(self):
+        quick = [s for s in self.SCOPED_STEPS if s.get("quick")]
+        changed = ["plugin/w.js", "tmp/gate-lead/check-quick.log", "tmp/gate-lead-other/x"]
+        with patch.object(check, "changed_files", return_value=changed):
+            steps, note, _ = check.scope_quick(quick, "tmp/gate-lead")
+            self.assertIn("outside every step's paths: tmp/gate-lead-other/x", note)
+        with patch.object(check, "changed_files", return_value=changed[:2]):
+            steps, note, unselected = check.scope_quick(quick, "./tmp/gate-lead/")
+        self.assertEqual([s["name"] for s in steps], ["fe-lint", "always"])
+        self.assertIn("1 changed file(s)", note)
+
+    def test_unknown_or_empty_diff_runs_every_quick_step(self):
+        for changed, reason in ((None, "changed files unknown (git diff failed)"), ([], "no changed files")):
+            with self.subTest(changed=changed):
+                code, _, _ = self.run_scoped(changed)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.commands, ["be-lint", "be-test", "fe-lint", "docs", "always"])
+                self.assertIn(f"check: quick profile not scoped: {reason}", self.log_text)
+
+    def test_full_and_only_runs_ignore_paths(self):
+        with patch.object(check, "changed_files", side_effect=AssertionError("must not be called")):
+            code, output, _ = self.run_gate(self.SCOPED_STEPS)
+            self.assertEqual(code, 0)
+            self.assertEqual(self.commands, ["be-lint", "be-test", "fe-lint", "docs", "always", "build"])
+            self.assertIn("check: all gates passed", output)
+            code, _, _ = self.run_gate(self.SCOPED_STEPS, ["--only", "be-test"])
+            self.assertEqual((code, self.commands), (0, ["be-test"]))
+
+    def test_quick_without_paths_does_not_ask_git(self):
+        with patch.object(check, "changed_files", side_effect=AssertionError("must not be called")):
+            code, _, _ = self.run_gate(self.QUICK_STEPS, ["--quick"])
+        self.assertEqual((code, self.commands), (0, ["lint", "test"]))
+
+    def test_scoped_failure_is_red(self):
+        code, output, _ = self.run_scoped(["plugin/widget.js"], result=(1, "", ""))
+        self.assertEqual(code, 1)
+        self.assertIn("check: FAILED: fe-lint, always", output)
+        self.assertNotIn("passed (partial run", output)
+
+    def test_invalid_paths_is_config_error(self):
+        for value in ("plugin/**", [], ["ok", ""], [1]):
+            with self.subTest(value=value):
+                code, output, calls = self.run_gate([{"name": "t", "command": "t", "quick": True, "paths": value}])
+                self.assertEqual((code, calls), (2, 0))
+                self.assertIn('"paths"', output)
+
+    def test_list_shows_paths(self):
+        code, output, _ = self.run_gate(self.SCOPED_STEPS, ["--list"])
+        self.assertEqual(code, 0)
+        self.assertIn("[paths: plugin/**]", output.splitlines()[2])
+
+    def test_changed_files_reads_the_working_tree_against_head(self):
+        def git(*args, cwd):
+            subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git("init", "-q", cwd=root)
+            (root / "sub").mkdir()
+            self.assertIsNone(check.changed_files(cwd=root / "sub"))  # no HEAD yet: unknown
+            for name in ("keep.txt", "edit.txt", "gone.txt", "old.txt", "sub/staged.txt"):
+                (root / name).write_text("x\n", encoding="utf-8")
+            git("add", ".", cwd=root)
+            git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base", cwd=root)
+            self.assertEqual(check.changed_files(cwd=root), [])
+            (root / "edit.txt").write_text("y\n", encoding="utf-8")
+            (root / "gone.txt").unlink()
+            git("mv", "old.txt", "new.txt", cwd=root)
+            (root / "sub/staged.txt").write_text("y\n", encoding="utf-8")
+            git("add", "sub/staged.txt", cwd=root)
+            (root / "sub/fresh.txt").write_text("x\n", encoding="utf-8")
+            self.assertEqual(check.changed_files(cwd=root / "sub"),
+                             ["edit.txt", "gone.txt", "new.txt", "old.txt", "sub/fresh.txt", "sub/staged.txt"])
 
 
 class CheckMovedTests(unittest.TestCase):
